@@ -182,7 +182,14 @@ async fn activate_mod(cx: &Cx, Form(form): Form<NameForm>) -> topcoat::Result<im
     }
 
     persist(&state.paths, &settings)?;
-    render_mods(cx, settings, state, "Active mod updated.".into(), Vec::new()).await
+    render_mods(
+        cx,
+        settings,
+        state,
+        "Active mod updated.".into(),
+        Vec::new(),
+    )
+    .await
 }
 
 #[page(POST "/mods/remove")]
@@ -210,7 +217,10 @@ async fn remove_mod(cx: &Cx, Form(form): Form<NameForm>) -> topcoat::Result<impl
 }
 
 #[page(POST "/mods/install")]
-async fn install_from_file(cx: &Cx, Form(form): Form<InstallFileForm>) -> topcoat::Result<impl View> {
+async fn install_from_file(
+    cx: &Cx,
+    Form(form): Form<InstallFileForm>,
+) -> topcoat::Result<impl View> {
     let state = context::<LauncherState>(cx);
     let settings = load_settings(&state.paths);
     let archive = PathBuf::from(form.path.trim());
@@ -225,14 +235,16 @@ async fn install_from_file(cx: &Cx, Form(form): Form<InstallFileForm>) -> topcoa
         .await;
     }
     match download::install_archive(&state.game_root, form.name.trim(), &archive) {
-        Ok(path) => render_mods(
-            cx,
-            settings,
-            state,
-            format!("Installed '{}' into {}.", form.name, path.display()),
-            Vec::new(),
-        )
-        .await,
+        Ok(path) => {
+            render_mods(
+                cx,
+                settings,
+                state,
+                format!("Installed '{}' into {}.", form.name, path.display()),
+                Vec::new(),
+            )
+            .await
+        }
         Err(error) => render_mods(cx, settings, state, String::new(), vec![error]).await,
     }
 }
@@ -256,28 +268,35 @@ async fn install_from_catalog(
         .await;
     };
 
-    let folder = catalog::folder_name(entry);
-    let installed = modkit::scan(&state.game_root);
-    if catalog::installed_name(entry, &installed.iter().map(|m| m.name.clone()).collect::<Vec<_>>())
-        .is_some()
-    {
+    if !entry.automatic {
         return render_downloads(
             cx,
             settings,
             state,
             String::new(),
-            vec![format!("{} is already installed.", entry.name)],
+            vec![format!(
+                "{} ships as an installer and cannot be installed automatically. Open its ModDB page and run the installer by hand.",
+                entry.name
+            )],
         )
         .await;
     }
+    let Some(file_id) = entry.download_id else {
+        return render_downloads(
+            cx,
+            settings,
+            state,
+            String::new(),
+            vec![format!("{} has no curated download yet.", entry.name)],
+        )
+        .await;
+    };
 
+    let folder = catalog::folder_name(entry);
+    let mod_name = entry.name.to_owned();
     let game_root = state.game_root.clone();
-    let page = entry.page;
     let outcome = std::thread::spawn(move || -> Result<String, String> {
-        let links = download::resolve_downloads(page)?;
-        let link = links.first().ok_or("no download link found")?;
-        let target = download::install_from_url(&game_root, &folder, link)?;
-        Ok(target.display().to_string())
+        download::moddb_install(&game_root, &folder, file_id).map(|p| p.display().to_string())
     })
     .join()
     .unwrap_or_else(|_| Err("installer thread panicked".into()));
@@ -288,24 +307,25 @@ async fn install_from_catalog(
                 cx,
                 settings,
                 state,
-                format!("Installed {} into {path}.", entry.name),
+                format!("Installed {mod_name} into {path}."),
                 Vec::new(),
             )
             .await
         }
-        Err(error) => render_downloads(
-            cx,
-            settings,
-            state,
-            String::new(),
-            vec![
-                format!("Could not install {} automatically: {error}", entry.name),
-                "ModDB blocks automated downloads from most networks. Use \"Open ModDB\", \
-                 download the archive in your browser, then install it from the Mods page."
+        Err(error) => {
+            render_downloads(
+                cx,
+                settings,
+                state,
+                String::new(),
+                vec![
+                format!("Could not install {mod_name} automatically: {error}"),
+                "If the mirror is gone, open the ModDB page and install the ZIP from the Mods tab."
                     .into(),
             ],
-        )
-        .await,
+            )
+            .await
+        }
     }
 }
 
@@ -382,11 +402,7 @@ fn launch_game(state: &LauncherState, settings: &Settings) -> Result<String, Str
 // ---------------------------------------------------------------- views
 
 #[topcoat::view::component]
-async fn sidebar(
-    cx: &Cx,
-    active: String,
-    game_root: String,
-) -> topcoat::Result<impl View> {
+async fn sidebar(cx: &Cx, active: String, game_root: String) -> topcoat::Result<impl View> {
     Ok(view! {
         <aside>
             <a class="brand" href="/">
@@ -407,11 +423,7 @@ async fn sidebar(
 }
 
 #[topcoat::view::component]
-async fn page_head(
-    cx: &Cx,
-    title: String,
-    subtitle: String,
-) -> topcoat::Result<impl View> {
+async fn page_head(cx: &Cx, title: String, subtitle: String) -> topcoat::Result<impl View> {
     Ok(view! {
         <header>
             <p class="kicker">"DEUS EX // LAUNCHER"</p>
@@ -422,11 +434,7 @@ async fn page_head(
 }
 
 #[topcoat::view::component]
-async fn messages(
-    cx: &Cx,
-    notice: String,
-    errors: Vec<String>,
-) -> topcoat::Result<impl View> {
+async fn messages(cx: &Cx, notice: String, errors: Vec<String>) -> topcoat::Result<impl View> {
     Ok(view! {
         if !notice.is_empty() {
             <p class="notice">(notice)</p>
@@ -627,7 +635,11 @@ async fn render_mods(
     let active = s.active_mod.clone();
     let base_active = active.is_empty();
     let game_root = state.game_root.display().to_string();
-    let subtitle = format!("{} installed in {}", installed.len(), state.game_root.display());
+    let subtitle = format!(
+        "{} installed in {}",
+        installed.len(),
+        state.game_root.display()
+    );
 
     Ok(view! {
         <!DOCTYPE html>
@@ -756,7 +768,7 @@ async fn render_downloads(
 
                         <section class="panel">
                             <h2>"Popular mods"</h2>
-                            <p class="hint">"Install downloads the archive and unpacks it automatically. ModDB guards its download pages with a browser check; when that happens, open the page and use Install from archive on the Mods tab."</p>
+                            <p class="hint">"Install downloads the archive through ModDB's mirror and unpacks it automatically. Installer-only releases are marked MANUAL."</p>
                             <div class="catalog">
                                 for entry in catalog::MODS {
                                     <article class="modcard">
@@ -767,13 +779,18 @@ async fn render_downloads(
                                             }
                                         </div>
                                         <p>(entry.blurb)</p>
+                                        <p class="format">(entry.note)</p>
                                         <div class="modcard-actions">
                                             <a class="link" href=(entry.page) target="_blank" rel="noopener">"OPEN MODDB"</a>
                                             if catalog::installed_name(entry, &names).is_none() {
-                                                <form method="post" action="/downloads/install">
-                                                    <input type="hidden" name="id" value=(entry.id)>
-                                                    <button type="submit" class="ghost">"INSTALL"</button>
-                                                </form>
+                                                if entry.automatic {
+                                                    <form method="post" action="/downloads/install">
+                                                        <input type="hidden" name="id" value=(entry.id)>
+                                                        <button type="submit" class="ghost">"INSTALL"</button>
+                                                    </form>
+                                                } else {
+                                                    <span class="chip">"MANUAL"</span>
+                                                }
                                             }
                                         </div>
                                     </article>
@@ -791,7 +808,6 @@ async fn render_downloads(
         </html>
     })
 }
-
 
 fn load_settings(paths: &GamePaths) -> Settings {
     let system = read_ini(&paths.system_ini).unwrap_or_default();
@@ -918,8 +934,7 @@ impl SettingsForm {
 
         Ok(Settings {
             borderless: mode == "borderless",
-            borderless_all_monitors: mode == "borderless"
-                && self.borderless_all_monitors.is_some(),
+            borderless_all_monitors: mode == "borderless" && self.borderless_all_monitors.is_some(),
             fullscreen: mode == "fullscreen",
             res_x: fallback_zero(res_x, DEFAULT_RES.0),
             res_y: fallback_zero(res_y, DEFAULT_RES.1),
@@ -936,7 +951,12 @@ impl SettingsForm {
             fps_limit,
             single_cpu: self.single_cpu.is_some(),
             verbose_logging: self.verbose_logging.is_some(),
-            active_mod: self.active_mod.clone().unwrap_or_default().trim().to_owned(),
+            active_mod: self
+                .active_mod
+                .clone()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
         })
     }
 }
@@ -1158,6 +1178,7 @@ input:focus, select:focus { outline: 1px solid var(--cyan); outline-offset: 1px;
     min-height: 168px;
 }
 .modcard p { margin: 0; color: var(--dim); font-size: 12px; flex: 1; }
+.modcard p.format { flex: 0; color: #6f8699; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; border-top: 1px solid rgba(86,164,214,.16); padding-top: 8px; }
 .modcard-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .modcard-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .link { background: transparent; border-color: transparent; color: var(--cyan); padding: 6px 0; }

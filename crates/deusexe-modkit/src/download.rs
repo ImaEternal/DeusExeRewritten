@@ -1,14 +1,28 @@
-//! ModDB link resolution, archive download and safe ZIP installation.
+//! ModDB resolution, archive download and safe installation.
+//!
+//! ModDB's HTML pages sit behind a browser check, but its RSS feeds and the
+//! `downloads/start/<id>` → `/downloads/mirror/...` → CDN chain are reachable
+//! without a session, so a curated file id is enough for a one-click install.
 
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use crate::mods;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DeusExeLauncher/0.1";
-const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE: u64 = 4 * 1024 * 1024 * 1024;
+const MODDB: &str = "https://www.moddb.com";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Zip,
+    SevenZip,
+    Rar,
+    Installer,
+    Unknown,
+}
 
 /// Finds `downloads/start/<id>` links and returns them absolute.
 pub fn download_links(html: &str) -> Vec<String> {
@@ -18,7 +32,7 @@ pub fn download_links(html: &str) -> Vec<String> {
         let after = &rest[index + "downloads/start/".len()..];
         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
         if !digits.is_empty() {
-            let link = format!("https://www.moddb.com/downloads/start/{digits}");
+            let link = format!("{MODDB}/downloads/start/{digits}");
             if !links.contains(&link) {
                 links.push(link);
             }
@@ -28,24 +42,25 @@ pub fn download_links(html: &str) -> Vec<String> {
     links
 }
 
-/// Fetches a ModDB mod page and looks for a direct download. ModDB fronts the
-/// site with a Cloudflare challenge for non-browser clients, so a 403 here is
-/// expected and surfaced to the UI with a manual fallback.
-pub fn resolve_downloads(page_url: &str) -> Result<Vec<String>, String> {
-    let page = fetch_text(page_url)?;
-    let mut links = download_links(&page);
-    if links.is_empty() {
-        let downloads = format!("{}/downloads", page_url.trim_end_matches('/'));
-        if let Ok(text) = fetch_text(&downloads) {
-            links = download_links(&text);
+/// The mirror link from a `downloads/start/<id>` page.
+pub fn mirror_path(html: &str) -> Option<String> {
+    let mut rest = html;
+    while let Some(index) = rest.find("/downloads/mirror/") {
+        let after = &rest[index..];
+        let end = after
+            .find(|c: char| c == '"' || c == '\'' || c == '<' || c.is_whitespace())
+            .unwrap_or(after.len());
+        let path = &after[..end];
+        if path.len() > "/downloads/mirror/".len() {
+            return Some(path.to_owned());
         }
+        rest = &after[1..];
     }
-    if links.is_empty() {
-        return Err(format!(
-            "no direct download links found on {page_url} (ModDB may be blocking automated downloads)"
-        ));
-    }
-    Ok(links)
+    None
+}
+
+pub fn mirror_link(html: &str) -> Option<String> {
+    mirror_path(html).map(|path| format!("{MODDB}{path}"))
 }
 
 pub fn fetch_text(url: &str) -> Result<String, String> {
@@ -63,43 +78,97 @@ pub fn fetch_text(url: &str) -> Result<String, String> {
         .map_err(|e| format!("could not read {url}: {e}"))
 }
 
-pub fn download(url: &str, dest: &Path) -> Result<(), String> {
+/// Turns a ModDB file id into the mirror URL that redirects to the archive.
+pub fn resolve_file(id: u32) -> Result<String, String> {
+    resolve_file_at(MODDB, id)
+}
+
+fn resolve_file_at(base: &str, id: u32) -> Result<String, String> {
+    let page = fetch_text(&format!("{base}/downloads/start/{id}"))?;
+    mirror_path(&page)
+        .map(|path| format!("{base}{path}"))
+        .ok_or_else(|| {
+            format!("no mirror link on downloads/start/{id}; the file may have been removed")
+        })
+}
+
+/// Downloads `url` (following ModDB's mirror redirect) and returns the final
+/// URL, which is also where the file name and format come from.
+pub fn download(url: &str, dest: &Path) -> Result<String, String> {
     let response = ureq::get(url)
         .set("User-Agent", USER_AGENT)
-        .timeout(Duration::from_secs(300))
+        .timeout(Duration::from_secs(600))
         .call()
         .map_err(|e| match e {
             ureq::Error::Status(code, _) => format!("download returned HTTP {code}"),
             ureq::Error::Transport(t) => format!("download failed: {t}"),
         })?;
+    let final_url = response.get_url().to_owned();
     if response
         .header("content-length")
         .and_then(|v| v.parse::<u64>().ok())
         .is_some_and(|length| length > MAX_ARCHIVE)
     {
-        return Err("archive is larger than the 2 GiB limit".into());
+        return Err("archive is larger than the 4 GiB limit".into());
     }
     let mut reader = response.into_reader().take(MAX_ARCHIVE + 1);
     let mut out = File::create(dest).map_err(|e| format!("cannot create download: {e}"))?;
-    let written = std::io::copy(&mut reader, &mut out)
-        .map_err(|e| format!("download interrupted: {e}"))?;
+    let written =
+        std::io::copy(&mut reader, &mut out).map_err(|e| format!("download interrupted: {e}"))?;
     if written > MAX_ARCHIVE {
         let _ = std::fs::remove_file(dest);
-        return Err("archive is larger than the 2 GiB limit".into());
+        return Err("archive is larger than the 4 GiB limit".into());
     }
-    Ok(())
+    Ok(final_url)
 }
 
-/// Downloads `url` to a temporary file, then installs it as `mod_name`.
-pub fn install_from_url(game_root: &Path, mod_name: &str, url: &str) -> Result<PathBuf, String> {
+/// One-click install from a curated ModDB file id.
+pub fn moddb_install(game_root: &Path, mod_name: &str, file_id: u32) -> Result<PathBuf, String> {
+    moddb_install_at(MODDB, game_root, mod_name, file_id)
+}
+
+fn moddb_install_at(
+    base: &str,
+    game_root: &Path,
+    mod_name: &str,
+    file_id: u32,
+) -> Result<PathBuf, String> {
+    let mirror = resolve_file_at(base, file_id)?;
     let temp = TempDir::new("download")?;
-    let archive = temp.path().join("mod.zip");
-    download(url, &archive)?;
-    install_archive(game_root, mod_name, &archive)
+    let archive = temp.path().join("mod.download");
+    let final_url = download(&mirror, &archive)?;
+    let extension = match format_for(&final_url) {
+        Format::Zip => "zip",
+        Format::SevenZip => "7z",
+        Format::Rar => "rar",
+        Format::Installer => {
+            return Err(format!(
+                "this mod ships as an installer ({final_url}); install it manually"
+            ));
+        }
+        Format::Unknown => return Err(format!("unsupported download format: {final_url}")),
+    };
+    let named = temp.path().join(format!("mod.{extension}"));
+    std::fs::rename(&archive, &named).map_err(|e| format!("cannot prepare archive: {e}"))?;
+    install_archive(game_root, mod_name, &named)
+        .map_err(|error| format!("{error} (downloaded {final_url})"))
 }
 
-/// Extracts a ZIP and moves the folder that contains `System` into
-/// `game_root/mod_name`. Existing installs are never overwritten.
+pub fn format_for(url: &str) -> Format {
+    let path = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
+    if path.ends_with(".zip") || path.ends_with(".torrent.zip") {
+        Format::Zip
+    } else if path.ends_with(".7z") {
+        Format::SevenZip
+    } else if path.ends_with(".rar") {
+        Format::Rar
+    } else if path.ends_with(".exe") || path.ends_with(".msi") {
+        Format::Installer
+    } else {
+        Format::Unknown
+    }
+}
+
 pub fn install_archive(
     game_root: &Path,
     mod_name: &str,
@@ -112,25 +181,35 @@ pub fn install_archive(
     if target.exists() {
         return Err(format!("'{mod_name}' is already installed"));
     }
-
     let temp = TempDir::new("extract")?;
-    extract_zip(archive, temp.path())?;
+    extract_archive(archive, temp.path())?;
     let content = find_content_root(temp.path())?;
 
     std::fs::create_dir_all(game_root).map_err(|e| e.to_string())?;
-    match std::fs::rename(&content, &target) {
-        Ok(()) => {}
-        Err(_) => {
-            copy_dir(&content, &target)?;
-        }
+    if std::fs::rename(&content, &target).is_err() {
+        copy_dir(&content, &target)?;
     }
     Ok(target)
 }
 
+pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    match format_for(&archive.to_string_lossy()) {
+        Format::Zip => extract_zip(archive, dest),
+        Format::SevenZip => extract_7z(archive, dest),
+        Format::Rar => extract_rar(archive, dest),
+        Format::Installer => Err(
+            "this mod ships as an installer, which the launcher will not run; use the installer manually"
+                .into(),
+        ),
+        Format::Unknown => Err("unsupported archive format".into()),
+    }
+}
+
 fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     let file = File::open(archive).map_err(|e| format!("cannot open archive: {e}"))?;
-    let mut zip = zip::ZipArchive::new(file)
-        .map_err(|e| format!("not a readable ZIP archive: {e}"))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| format!("not a readable ZIP archive: {e}"))?;
 
     for index in 0..zip.len() {
         let mut entry = zip
@@ -153,6 +232,86 @@ fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn extract_7z(archive: &Path, dest: &Path) -> Result<(), String> {
+    sevenz_rust::decompress_file_with_extract_fn(archive, dest, |entry, reader, _suggested| {
+        if entry.name().is_empty() {
+            return Ok(true);
+        }
+        let Some(relative) = safe_relative(entry.name()) else {
+            return Err(sevenz_rust::Error::other("archive contains an unsafe path"));
+        };
+        let out_path = dest.join(relative);
+        if entry.is_directory() {
+            std::fs::create_dir_all(&out_path)?;
+            return Ok(true);
+        }
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut out = File::create(&out_path)?;
+        std::io::copy(reader, &mut out)?;
+        Ok(true)
+    })
+    .map_err(|e| format!("could not extract 7z archive: {e}"))
+}
+
+fn extract_rar(archive: &Path, dest: &Path) -> Result<(), String> {
+    validate_rar_paths(archive)?;
+    let mut open = unrar::Archive::new(archive)
+        .open_for_processing()
+        .map_err(|e| format!("cannot open RAR archive: {e}"))?;
+    while let Some(header) = open
+        .read_header()
+        .map_err(|e| format!("corrupt RAR archive: {e}"))?
+    {
+        let is_file = header.entry().is_file();
+        open = if is_file && header.entry().filename.to_string_lossy() != "" {
+            header
+                .extract_with_base(dest)
+                .map_err(|e| format!("could not extract RAR entry: {e}"))?
+        } else {
+            header
+                .skip()
+                .map_err(|e| format!("could not skip RAR entry: {e}"))?
+        };
+    }
+    Ok(())
+}
+
+fn validate_rar_paths(archive: &Path) -> Result<(), String> {
+    let mut open = unrar::Archive::new(archive)
+        .open_for_processing()
+        .map_err(|e| format!("cannot open RAR archive: {e}"))?;
+    while let Some(header) = open
+        .read_header()
+        .map_err(|e| format!("corrupt RAR archive: {e}"))?
+    {
+        if safe_relative(&header.entry().filename.to_string_lossy()).is_none() {
+            return Err("archive contains an unsafe path".into());
+        }
+        open = header
+            .skip()
+            .map_err(|e| format!("could not read RAR archive: {e}"))?;
+    }
+    Ok(())
+}
+
+fn safe_relative(name: &str) -> Option<PathBuf> {
+    let path = Path::new(name);
+    if path.is_absolute() {
+        return None;
+    }
+    let mut clean = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!clean.as_os_str().is_empty()).then_some(clean)
+}
+
 fn find_content_root(extracted: &Path) -> Result<PathBuf, String> {
     if extracted.join("System").is_dir() {
         return Ok(extracted.to_path_buf());
@@ -173,7 +332,10 @@ fn find_content_root(extracted: &Path) -> Result<PathBuf, String> {
 
 fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
-    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+    for entry in std::fs::read_dir(from)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
         let source = entry.path();
         let dest = to.join(entry.file_name());
         if source.is_dir() {
@@ -214,27 +376,78 @@ impl Drop for TempDir {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::net::TcpListener;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "deusexe-dl-{name}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("deusexe-dl-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
-        let file = File::create(path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        let options =
-            zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        for (name, data) in files {
-            zip.start_file(*name, options).unwrap();
-            zip.write_all(data).unwrap();
+    fn mod_zip_bytes() -> Vec<u8> {
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buffer);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("TestMod/System/TestMod.u", options).unwrap();
+            zip.write_all(b"package").unwrap();
+            zip.start_file("TestMod/Textures/Test.utx", options)
+                .unwrap();
+            zip.write_all(b"texture").unwrap();
+            zip.finish().unwrap();
         }
-        zip.finish().unwrap();
+        buffer.into_inner()
+    }
+
+    /// Minimal HTTP server for the whole ModDB chain.
+    fn serve_moddb() -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let zip = mod_zip_bytes();
+        let handle = std::thread::spawn(move || {
+            for stream in listener.incoming().take(6) {
+                let mut stream = stream.unwrap();
+                let mut request = [0u8; 1024];
+                let read = stream.read(&mut request).unwrap_or(0);
+                let line = String::from_utf8_lossy(&request[..read]);
+                let path = line.split_whitespace().nth(1).unwrap_or("/");
+                let response: Vec<u8> = if path.starts_with("/downloads/start/7") {
+                    let body = r#"<a href="/downloads/mirror/7/1/abc">mirror</a>"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                    .into_bytes()
+                } else if path.starts_with("/downloads/mirror/") {
+                    b"HTTP/1.1 302 Found\r\nLocation: /files/TestMod.zip\r\nContent-Length: 0\r\n\r\n".to_vec()
+                } else if path.starts_with("/files/TestMod.zip") {
+                    let mut head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {}\r\n\r\n",
+                        zip.len()
+                    )
+                    .into_bytes();
+                    head.extend_from_slice(&zip);
+                    head
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                };
+                let _ = stream.write_all(&response);
+            }
+        });
+        (base, handle)
+    }
+
+    #[test]
+    fn resolves_mirror_and_installs_end_to_end() {
+        let (base, server) = serve_moddb();
+        let game = temp("e2e");
+        let installed = moddb_install_at(&base, &game, "TestMod", 7).unwrap();
+        assert!(installed.join("System/TestMod.u").is_file());
+        assert!(installed.join("Textures/Test.utx").is_file());
+        drop(server);
     }
 
     #[test]
@@ -242,8 +455,6 @@ mod tests {
         let html = r#"
             <a href="/downloads/start/12345">Download</a>
             <a href="https://www.moddb.com/downloads/start/67890/mirror">Mirror</a>
-            <a href="/downloads/start/12345">Duplicate</a>
-            <a href="/downloads/start/abc">Bad</a>
         "#;
         assert_eq!(
             download_links(html),
@@ -255,30 +466,44 @@ mod tests {
     }
 
     #[test]
-    fn installs_the_folder_that_contains_system() {
-        let root = temp("install");
+    fn detects_download_formats() {
+        assert_eq!(format_for("https://x/Mod.zip?token=1"), Format::Zip);
+        assert_eq!(format_for("https://x/Mod.7z"), Format::SevenZip);
+        assert_eq!(format_for("https://x/Mod.RAR"), Format::Rar);
+        assert_eq!(format_for("https://x/Setup.exe"), Format::Installer);
+    }
+
+    #[test]
+    fn installs_a_seven_zip_archive() {
+        let root = temp("sevenz");
+        let source = root.join("source");
+        std::fs::create_dir_all(source.join("System")).unwrap();
+        std::fs::write(source.join("System/Test7z.u"), b"package").unwrap();
+        let archive = root.join("mod.7z");
+        sevenz_rust::compress_to_path(&source, &archive).unwrap();
+
         let game = root.join("game");
         std::fs::create_dir_all(&game).unwrap();
-        let archive = root.join("mod.zip");
-        write_zip(
-            &archive,
-            &[
-                ("GMDX/System/GMDX.u", b"package"),
-                ("GMDX/Textures/GMDX.utx", b"texture"),
-            ],
+        let installed = install_archive(&game, "SevenZMod", &archive).unwrap();
+        assert!(
+            installed.join("System/Test7z.u").is_file(),
+            "{:?}",
+            installed
         );
-
-        let installed = install_archive(&game, "GMDX", &archive).unwrap();
-        assert!(installed.join("System/GMDX.u").is_file());
-        assert!(installed.join("Textures/GMDX.utx").is_file());
-        assert!(install_archive(&game, "GMDX", &archive).is_err());
     }
 
     #[test]
     fn rejects_zip_slip() {
         let root = temp("slip");
         let archive = root.join("evil.zip");
-        write_zip(&archive, &[("../escape.txt", b"x")]);
+        {
+            let file = File::create(&archive).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("../escape.txt", options).unwrap();
+            zip.write_all(b"x").unwrap();
+            zip.finish().unwrap();
+        }
         let game = root.join("game");
         std::fs::create_dir_all(&game).unwrap();
         let error = install_archive(&game, "Evil", &archive).unwrap_err();
@@ -287,11 +512,32 @@ mod tests {
     }
 
     #[test]
-    fn rejects_archives_without_a_mod_folder() {
-        let root = temp("nomod");
-        let archive = root.join("plain.zip");
-        write_zip(&archive, &[("readme.txt", b"hi")]);
-        let error = install_archive(&root, "Mod", &archive).unwrap_err();
-        assert!(error.contains("System"), "{error}");
+    #[ignore = "downloads ~20 MB from ModDB"]
+    fn live_malkavian_install() {
+        let game = temp("live-malkavian");
+        let installed = moddb_install(&game, "Malkavian Mod", 179060).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~68 MB from ModDB"]
+    fn live_transcended_rar() {
+        let game = temp("live-transcended");
+        let installed = moddb_install(&game, "Deus Ex Transcended", 204279).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
     }
 }

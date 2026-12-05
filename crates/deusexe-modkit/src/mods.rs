@@ -104,10 +104,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "deusexe-mods-{name}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("deusexe-mods-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -134,7 +131,9 @@ mod tests {
 
     #[test]
     fn rejects_traversal_and_base_names() {
-        for name in ["..", "../x", "a/b", r"a\b", "system", "Textures", ".hidden", ""] {
+        for name in [
+            "..", "../x", "a/b", r"a\b", "system", "Textures", ".hidden", "",
+        ] {
             assert!(!valid_mod_name(name), "{name}");
         }
         assert!(valid_mod_name("GMDX v10"));

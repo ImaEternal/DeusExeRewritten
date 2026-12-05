@@ -6,8 +6,11 @@ pub struct ModEntry {
     pub name: &'static str,
     pub blurb: &'static str,
     pub page: &'static str,
-    /// Set when the project publishes a stable, direct archive outside ModDB.
-    pub direct_url: Option<&'static str>,
+    /// Curated ModDB file id of the primary release.
+    pub download_id: Option<u32>,
+    /// False for installers and sky-sized downloads that must be handled by hand.
+    pub automatic: bool,
+    pub note: &'static str,
 }
 
 pub const MODS: &[ModEntry] = &[
@@ -16,70 +19,90 @@ pub const MODS: &[ModEntry] = &[
         name: "GMDX",
         blurb: "Gameplay and AI overhaul with reworked levels, augmentations and stealth.",
         page: "https://www.moddb.com/mods/gmdx",
-        direct_url: None,
+        download_id: Some(124938),
+        automatic: false,
+        note: "2 GB .exe installer",
     },
     ModEntry {
         id: "revision",
         name: "Deus Ex: Revision",
         blurb: "Redesigned environments, remastered soundtrack and rebalanced augmentations.",
         page: "https://www.moddb.com/mods/deus-ex-revision",
-        direct_url: None,
+        download_id: Some(91726),
+        automatic: false,
+        note: "3.3 GB Steam installer ZIP",
     },
     ModEntry {
         id: "nameless",
         name: "The Nameless Mod",
         blurb: "A huge, fully voiced total conversion set inside a Deus Ex fan forum.",
         page: "https://www.moddb.com/mods/the-nameless-mod",
-        direct_url: None,
+        download_id: Some(257283),
+        automatic: false,
+        note: "Installer (.exe)",
     },
     ModEntry {
         id: "malkavian",
         name: "Malkavian Mod",
         blurb: "The legendary surreal comedy mod. Nothing is as it seems.",
         page: "https://www.moddb.com/mods/malkavian-mod",
-        direct_url: None,
+        download_id: Some(179060),
+        automatic: true,
+        note: "ZIP archive",
     },
     ModEntry {
         id: "zodiac",
         name: "Zodiac",
         blurb: "Full total conversion in a new setting with new weapons and story.",
         page: "https://www.moddb.com/mods/zodiac",
-        direct_url: None,
+        download_id: Some(2710),
+        automatic: true,
+        note: "ZIP archive",
     },
     ModEntry {
         id: "carone",
         name: "Hotel Carone",
         blurb: "A classic single-player mission pack with new levels and voice work.",
         page: "https://www.moddb.com/mods/hotel-carone",
-        direct_url: None,
+        download_id: Some(87693),
+        automatic: true,
+        note: "ZIP archive",
     },
     ModEntry {
         id: "transcended",
         name: "Deus Ex Transcended",
         blurb: "Mechanics and balance overhaul that keeps the original campaign.",
         page: "https://www.moddb.com/mods/deus-ex-transcended",
-        direct_url: None,
+        download_id: Some(204279),
+        automatic: true,
+        note: "RAR archive",
     },
     ModEntry {
         id: "layd",
         name: "Lay D Denton Project",
         blurb: "Play the campaign as a female JC Denton, with new voice acting.",
         page: "https://www.moddb.com/mods/lay-d-denton-project",
-        direct_url: None,
+        download_id: None,
+        automatic: false,
+        note: "Manual install",
     },
     ModEntry {
         id: "2027",
         name: "2027",
         blurb: "Story-driven prequel total conversion set before Deus Ex.",
         page: "https://www.moddb.com/mods/2027",
-        direct_url: None,
+        download_id: Some(36637),
+        automatic: false,
+        note: "Installer (.exe)",
     },
     ModEntry {
         id: "nihilum",
         name: "Deus Ex: Nihilum",
         blurb: "Narrative-focused mod with new maps, characters and choices.",
         page: "https://www.moddb.com/mods/deus-ex-nihilum",
-        direct_url: None,
+        download_id: None,
+        automatic: false,
+        note: "Manual install",
     },
 ];
 
@@ -88,10 +111,20 @@ pub fn folder_name(entry: &ModEntry) -> String {
     let cleaned: String = entry
         .name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { ' ' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                c
+            } else {
+                ' '
+            }
+        })
         .collect();
     let name = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() { entry.id.to_owned() } else { name }
+    if name.is_empty() {
+        entry.id.to_owned()
+    } else {
+        name
+    }
 }
 
 pub fn by_id(id: &str) -> Option<&'static ModEntry> {
@@ -128,6 +161,15 @@ mod tests {
         assert_eq!(ids, deduped);
         assert_eq!(by_id("GMDX").unwrap().name, "GMDX");
         assert!(by_id("nope").is_none());
+    }
+
+    #[test]
+    fn automatic_entries_have_a_file_id() {
+        for entry in MODS {
+            if entry.automatic {
+                assert!(entry.download_id.is_some(), "{}", entry.id);
+            }
+        }
     }
 
     #[test]
