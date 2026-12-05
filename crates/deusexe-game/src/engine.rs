@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Thin wrapper around `appInit`/`appExit`.
 //!
 //! `appInit` takes live engine device objects (malloc, log, error, feedback,
@@ -7,6 +8,7 @@
 use std::ffi::c_void;
 
 use crate::ffi;
+use deusexe_core::frame::{FrameLimiter, effective_fps};
 
 pub struct Devices {
     pub malloc: *mut c_void,
@@ -43,6 +45,22 @@ pub unsafe fn init(package: &[u16], command_line: &[u16], devices: &Devices) {
             devices.config_factory,
             1,
         );
+    }
+}
+
+pub struct FramePacer {
+    limiter: FrameLimiter,
+}
+
+impl FramePacer {
+    pub fn new(user_fps: i32, engine_max_tick: f32) -> Self {
+        Self {
+            limiter: FrameLimiter::new(effective_fps(user_fps, engine_max_tick)),
+        }
+    }
+
+    pub fn wait(&mut self) {
+        self.limiter.wait();
     }
 }
 

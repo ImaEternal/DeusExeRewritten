@@ -19,7 +19,10 @@ pub fn run() -> i32 {
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| ".".into());
 
-    crash::install(system_dir.join("DeusExe-crash.log"));
+    crash::install(
+        system_dir.join("DeusExe-crash.log"),
+        Some(system_dir.join("DeusEx.log")),
+    );
     let dep_disabled = disable_dep();
 
     let args: Vec<String> = std::env::args().skip(1).collect();

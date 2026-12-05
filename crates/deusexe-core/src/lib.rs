@@ -1,4 +1,6 @@
 pub mod cli;
+pub mod crashfmt;
+pub mod datadir;
 pub mod datadirs;
 pub mod display;
 pub mod dxvk;

@@ -8,6 +8,8 @@ mod crash;
 mod engine;
 #[cfg(windows)]
 mod ffi;
+#[cfg(all(windows, target_arch = "x86"))]
+mod hooks;
 #[cfg(windows)]
 mod plugins;
 

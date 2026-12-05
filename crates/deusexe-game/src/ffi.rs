@@ -73,6 +73,11 @@ pub fn file_manager() -> *mut c_void {
     unsafe { GFILEMANAGER }
 }
 
+/// Base of the native function table; entries are 8-byte MSVC member pointers.
+pub fn gnatives() -> *mut c_void {
+    unsafe { GNATIVES }
+}
+
 pub fn critical_error() -> bool {
     unsafe { GISCRITICALERROR != 0 }
 }

@@ -42,6 +42,23 @@ impl FrameLimiter {
     }
 }
 
+/// The editable FPS limit and the engine's own maximum tick rate. Zero means
+/// unlimited on either side; the slower limit wins.
+pub fn effective_fps(user_fps: i32, engine_max_tick: f32) -> i32 {
+    let user = user_fps.max(0);
+    let engine = if engine_max_tick > 0.0 {
+        engine_max_tick.round() as i32
+    } else {
+        0
+    };
+    match (user, engine) {
+        (0, 0) => 0,
+        (0, engine) => engine,
+        (user, 0) => user,
+        (user, engine) => user.min(engine),
+    }
+}
+
 pub fn frame_period(fps: i32) -> Option<Duration> {
     if fps <= 0 {
         return None;
@@ -72,6 +89,14 @@ mod tests {
             frame_period(120),
             Some(Duration::from_secs_f64(1.0 / 120.0))
         );
+    }
+
+    #[test]
+    fn effective_limit_takes_the_slower_cap() {
+        assert_eq!(effective_fps(120, 0.0), 120);
+        assert_eq!(effective_fps(0, 60.0), 60);
+        assert_eq!(effective_fps(120, 30.0), 30);
+        assert_eq!(effective_fps(0, 0.0), 0);
     }
 
     #[test]
