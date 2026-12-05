@@ -6,7 +6,9 @@ description = "Deus Exe rewrite: local launcher UI"
 
 [dependencies]
 deusexe-core = { path = "../deusexe-core" }
+deusexe-modkit = { path = "../deusexe-modkit" }
 deusexe-platform = { path = "../deusexe-platform" }
+http = "1"
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
@@ -15,3 +17,6 @@ topcoat = "0.12"
 [[bin]]
 name = "deusexe-launcher"
 path = "src/main.rs"
+
+[build-dependencies]
+winresource = "0.1"

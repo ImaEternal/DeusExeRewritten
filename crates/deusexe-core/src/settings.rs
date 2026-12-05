@@ -34,6 +34,8 @@ pub struct Settings {
     pub fps_limit: i32,
     pub single_cpu: bool,
     pub verbose_logging: bool,
+    /// Folder name passed as `-gamename`, empty for the base game.
+    pub active_mod: String,
 }
 
 impl Default for Settings {
@@ -57,6 +59,7 @@ impl Default for Settings {
             fps_limit: DEFAULT_FPS_LIMIT,
             single_cpu: false,
             verbose_logging: false,
+            active_mod: String::new(),
         }
     }
 }
@@ -131,6 +134,12 @@ impl Settings {
             verbose_logging: system
                 .get_bool(PROJECT, "VerboseLogging")
                 .unwrap_or(d.verbose_logging),
+            active_mod: system
+                .get(PROJECT, "ActiveMod")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_default()
+                .to_owned(),
         }
     }
 
@@ -177,6 +186,7 @@ impl Settings {
         system.set_int(PROJECT, "FPSLimit", self.fps_limit.max(0) as i64);
         system.set_bool(PROJECT, "UseSingleCPU", self.single_cpu);
         system.set_bool(PROJECT, "VerboseLogging", self.verbose_logging);
+        system.set(PROJECT, "ActiveMod", self.active_mod.trim());
 
         if !self.renderer.trim().is_empty() {
             system.set(ENGINE, "GameRenderDevice", self.renderer.trim());
@@ -235,6 +245,7 @@ mod tests {
             single_cpu: true,
             verbose_logging: true,
             borderless_all_monitors: true,
+            active_mod: "GMDX".into(),
         };
         let mut system = Ini::default();
         let mut user = Ini::default();

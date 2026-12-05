@@ -1,0 +1,9 @@
+[package]
+name = "deusexe-modkit"
+version.workspace = true
+edition.workspace = true
+description = "Deus Exe rewrite: installed mods, ModDB catalog and archive installs"
+
+[dependencies]
+ureq = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
