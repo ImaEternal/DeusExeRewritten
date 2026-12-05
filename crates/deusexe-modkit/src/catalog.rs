@@ -29,8 +29,8 @@ pub const MODS: &[ModEntry] = &[
         blurb: "Redesigned environments, remastered soundtrack and rebalanced augmentations.",
         page: "https://www.moddb.com/mods/deus-ex-revision",
         download_id: Some(91726),
-        automatic: false,
-        note: "3.3 GB Steam installer ZIP",
+        automatic: true,
+        note: "3.3 GB WIM content package",
     },
     ModEntry {
         id: "nameless",

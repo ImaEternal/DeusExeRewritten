@@ -817,13 +817,13 @@ async fn render_downloads(
                 <div class="frame">
                     sidebar(active: "downloads".to_string(), game_root: game_root)
                     <main>
-                        page_head(title: "Downloader".to_string(), subtitle: "One-click archive installs for the classics; installer-only releases are marked manual.".to_string())
+                        page_head(title: "Downloader".to_string(), subtitle: "One-click installs for the classics, including Revision’s WIM content package.".to_string())
 
                         messages(notice: notice, errors: errors)
 
                         <section class="panel">
                             <h2>"Popular mods"</h2>
-                            <p class="hint">"Install downloads the archive through ModDB's mirror and unpacks it automatically. Installer-only releases are marked MANUAL."</p>
+                            <p class="hint">"Install downloads through ModDB's mirror, unpacks archives, runs Inno/NSIS extraction and merges Revision's WIM content automatically."</p>
                             <div class="catalog">
                                 for entry in catalog::MODS {
                                     <article class="modcard">

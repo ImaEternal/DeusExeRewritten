@@ -20,6 +20,7 @@ pub enum Format {
     Zip,
     SevenZip,
     Rar,
+    Wim,
     Installer,
     Unknown,
 }
@@ -148,6 +149,7 @@ fn moddb_install_at(
         Format::Zip => "zip",
         Format::SevenZip => "7z",
         Format::Rar => "rar",
+        Format::Wim => "wim",
         Format::Installer => "exe",
         Format::Unknown => return Err(format!("unsupported download format: {final_url}")),
     };
@@ -165,6 +167,8 @@ pub fn format_for(url: &str) -> Format {
         Format::SevenZip
     } else if path.ends_with(".rar") {
         Format::Rar
+    } else if path.ends_with(".wim") {
+        Format::Wim
     } else if path.ends_with(".exe") || path.ends_with(".msi") {
         Format::Installer
     } else {
@@ -189,12 +193,20 @@ pub fn install_archive(
     let content = match find_content_root(temp.path()) {
         Ok(content) => content,
         Err(root_error) => {
-            let Some(installer) = find_installer(temp.path())? else {
-                return Err(root_error);
-            };
-            let inner = temp.path().join("__installer");
-            extract_installer(&installer, &inner)?;
-            find_content_root(&inner)?
+            let inner = temp.path().join("__inner");
+            let wims = find_wims(temp.path());
+            if !wims.is_empty() {
+                for wim in wims {
+                    extract_with_7z(&wim, &inner)?;
+                }
+                find_content_root(&inner)?
+            } else {
+                let Some(installer) = find_installer(temp.path())? else {
+                    return Err(root_error);
+                };
+                extract_installer(&installer, &inner)?;
+                find_content_root(&inner)?
+            }
         }
     };
 
@@ -211,6 +223,7 @@ pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
         Format::Zip => extract_zip(archive, dest),
         Format::SevenZip => extract_7z(archive, dest),
         Format::Rar => extract_rar(archive, dest),
+        Format::Wim => extract_with_7z(archive, dest),
         Format::Installer => extract_installer(archive, dest),
         Format::Unknown => Err("unsupported archive format".into()),
     }
@@ -264,6 +277,10 @@ fn find_7z() -> Option<PathBuf> {
             return Some(path);
         }
     }
+    #[cfg(windows)]
+    if let Some(path) = bundled_7z() {
+        return Some(path);
+    }
     let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|paths| {
             std::env::split_paths(&paths)
@@ -277,6 +294,22 @@ fn find_7z() -> Option<PathBuf> {
         }
     }
     candidates.into_iter().find(|path| path.is_file())
+}
+
+/// The console binaries shipped with the launcher, unpacked once per session
+/// so WIM and old NSIS extraction work without a separate 7-Zip install.
+#[cfg(windows)]
+fn bundled_7z() -> Option<PathBuf> {
+    const EXE: &[u8] = include_bytes!("../assets/7zip/7z.exe");
+    const DLL: &[u8] = include_bytes!("../assets/7zip/7z.dll");
+    let dir = std::env::temp_dir().join("deusexe-7zip-2301");
+    let exe = dir.join("7z.exe");
+    if !exe.is_file() {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&exe, EXE).ok()?;
+        std::fs::write(dir.join("7z.dll"), DLL).ok()?;
+    }
+    Some(exe)
 }
 
 fn seven_zip_sfx_offset(head: &[u8]) -> Option<u64> {
@@ -374,6 +407,42 @@ fn extract_nsis(installer: &Path, dest: &Path) -> Result<(), String> {
         std::fs::write(&out_path, content).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// WIM files from a Steam content package are applied in order: stock first,
+/// then patches, then metadata.
+fn find_wims(dir: &Path) -> Vec<PathBuf> {
+    let mut wims: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("wim"))
+        })
+        .collect();
+    wims.sort_by_key(|path| {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        let rank = if name.contains("stock") {
+            0
+        } else if name.contains("patch") {
+            1
+        } else if name.contains("steam") {
+            2
+        } else {
+            3
+        };
+        (rank, name)
+    });
+    wims
 }
 
 fn find_installer(dir: &Path) -> Result<Option<PathBuf>, String> {
@@ -703,6 +772,21 @@ mod tests {
     fn live_malkavian_install() {
         let game = temp("live-malkavian");
         let installed = moddb_install(&game, "Malkavian Mod", 179060).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~3.3 GB Revision WIM package from ModDB"]
+    fn live_revision_wim() {
+        let game = temp("live-revision");
+        let installed = moddb_install(&game, "Deus Ex Revision", 91726).unwrap();
         let system = installed.join("System");
         let count = std::fs::read_dir(&system).unwrap().count();
         println!(
