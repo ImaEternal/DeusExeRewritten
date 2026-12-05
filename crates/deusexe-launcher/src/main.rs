@@ -762,7 +762,7 @@ async fn render_downloads(
                 <div class="frame">
                     sidebar(active: "downloads".to_string(), game_root: game_root)
                     <main>
-                        page_head(title: "Downloader".to_string(), subtitle: "One-click installs for the classics, with a manual fallback when ModDB blocks automation.".to_string())
+                        page_head(title: "Downloader".to_string(), subtitle: "One-click archive installs for the classics; installer-only releases are marked manual.".to_string())
 
                         messages(notice: notice, errors: errors)
 
