@@ -2,25 +2,25 @@
 name = "deusexe-launcher"
 version.workspace = true
 edition.workspace = true
-description = "Deus Exe rewrite: local launcher UI"
-
-[dependencies]
-deusexe-core = { path = "../deusexe-core" }
-deusexe-modkit = { path = "../deusexe-modkit" }
-deusexe-platform = { path = "../deusexe-platform" }
-form_urlencoded = "1"
-http = "1"
-dirs = "6"
-serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-topcoat = "0.12"
+description = "Deus Exe rewrite: native launcher"
 
 [[bin]]
 name = "deusexe-launcher"
 path = "src/main.rs"
 
-[build-dependencies]
-winresource = "0.1"
+[dependencies]
+deusexe-core = { path = "../deusexe-core" }
+deusexe-modkit = { path = "../deusexe-modkit" }
+deusexe-platform = { path = "../deusexe-platform" }
+dirs = "6"
+egui = "0.31"
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 deusexe-win = { path = "../deusexe-win" }
+
+[build-dependencies]
+winresource = "0.1"
