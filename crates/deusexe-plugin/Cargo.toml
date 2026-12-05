@@ -1,0 +1,8 @@
+[package]
+name = "deusexe-plugin"
+version.workspace = true
+edition.workspace = true
+description = "Deus Exe plugin ABI and plugin list handling"
+
+[dependencies]
+deusexe-core = { path = "../deusexe-core" }

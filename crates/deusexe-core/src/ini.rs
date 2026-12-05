@@ -34,6 +34,13 @@ impl Default for Ini {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry<'a> {
+    pub section: &'a str,
+    pub key: &'a str,
+    pub value: &'a str,
+}
+
 impl Ini {
     pub fn parse(input: &str) -> Self {
         let (bom, body) = match input.strip_prefix('\u{feff}') {
@@ -136,6 +143,24 @@ impl Ini {
             self.lines.push(Line::Section(section.to_owned()));
             self.lines.push(Line::Key(key.to_owned(), value.to_owned()));
         }
+    }
+
+    /// Every key/value line in file order, with the section it belongs to.
+    /// Duplicates are kept, which is how repeated `Plugin=` lines survive.
+    pub fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
+        let mut section = "";
+        self.lines.iter().filter_map(move |line| match line {
+            Line::Section(name) => {
+                section = name.as_str();
+                None
+            }
+            Line::Key(key, value) => Some(Entry {
+                section,
+                key,
+                value,
+            }),
+            _ => None,
+        })
     }
 
     pub fn get_int(&self, section: &str, key: &str) -> Option<i64> {

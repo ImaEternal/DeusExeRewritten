@@ -1,0 +1,8 @@
+[package]
+name = "deusexe-platform"
+version.workspace = true
+edition.workspace = true
+description = "Deus Exe rewrite: game install and Proton/Wine discovery"
+
+[dependencies]
+dirs = "6"

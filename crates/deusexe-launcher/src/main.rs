@@ -5,6 +5,7 @@ use deusexe_core::dxvk;
 use deusexe_core::ini::Ini;
 use deusexe_core::paths::GamePaths;
 use deusexe_core::settings::{DEFAULT_RES, MAX_GUI_SCALE, Settings};
+use deusexe_platform::{self as platform, Install};
 use serde::Deserialize;
 use topcoat::context::{Cx, context};
 use topcoat::router::content::Form;
@@ -13,6 +14,7 @@ use topcoat::view::{View, view};
 
 struct LauncherState {
     paths: GamePaths,
+    install: Option<Install>,
 }
 
 #[tokio::main]
@@ -23,19 +25,27 @@ async fn main() {
         std::env::var_os(ENV_GAME_NAME),
     );
 
-    let system_dir = std::env::var_os("DEUSEXE_SYSTEM_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(Path::to_path_buf))
-        })
-        .unwrap_or_else(|| PathBuf::from("."));
-    let documents = dirs::document_dir();
+    let (system_dir, documents, install) = match std::env::var_os("DEUSEXE_SYSTEM_DIR") {
+        Some(dir) => (PathBuf::from(dir), dirs::document_dir(), None),
+        None => match platform::discover(None) {
+            Some(install) => (
+                install.system_dir.clone(),
+                Some(install.documents_dir.clone()),
+                Some(install),
+            ),
+            None => {
+                let dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+                    .unwrap_or_else(|| PathBuf::from("."));
+                (dir, dirs::document_dir(), None)
+            }
+        },
+    };
     let paths = GamePaths::resolve(&system_dir, documents.as_deref(), &opts);
 
     let router = Router::builder()
-        .with(LauncherState { paths })
+        .with(LauncherState { paths, install })
         .page(home)
         .page(save)
         .build();
@@ -55,7 +65,15 @@ async fn home(cx: &Cx) -> topcoat::Result<impl View> {
             state.paths.system_ini.display()
         )
     };
-    page(cx, settings, &state.paths, notice, Vec::new()).await
+    page(
+        cx,
+        settings,
+        &state.paths,
+        state.install.as_ref(),
+        notice,
+        Vec::new(),
+    )
+    .await
 }
 
 #[page(POST "/save")]
@@ -66,9 +84,27 @@ async fn save(cx: &Cx, Form(form): Form<FormData>) -> topcoat::Result<impl View>
     match form.into_settings() {
         Ok(settings) => {
             persist(paths, &settings)?;
-            page(cx, settings, paths, "Settings saved.".into(), Vec::new()).await
+            page(
+                cx,
+                settings,
+                paths,
+                state.install.as_ref(),
+                "Settings saved.".into(),
+                Vec::new(),
+            )
+            .await
         }
-        Err(errors) => page(cx, load_settings(paths), paths, String::new(), errors).await,
+        Err(errors) => {
+            page(
+                cx,
+                load_settings(paths),
+                paths,
+                state.install.as_ref(),
+                String::new(),
+                errors,
+            )
+            .await
+        }
     }
 }
 
@@ -76,6 +112,7 @@ async fn page(
     cx: &Cx,
     s: Settings,
     paths: &GamePaths,
+    install: Option<&Install>,
     notice: String,
     errors: Vec<String>,
 ) -> topcoat::Result<impl View> {
@@ -89,6 +126,10 @@ async fn page(
     let data_dir = paths.data_dir_or_game_root().display().to_string();
     let system_ini = paths.system_ini.display().to_string();
     let has_dxvk = paths.system_dir.join("dxvk.conf").exists();
+
+    let game_exe = install
+        .map(|i| i.executable.display().to_string())
+        .unwrap_or_default();
 
     Ok(view! {
         <!DOCTYPE html>
@@ -205,7 +246,11 @@ async fn page(
                         <button type="submit">"Save"</button>
                     </form>
 
+
                     <footer>
+                        if !game_exe.is_empty() {
+                            <p>"Game: " <code>(game_exe)</code></p>
+                        }
                         <p>"Config: " <code>(system_ini)</code></p>
                         <p>"Data: " <code>(data_dir)</code></p>
                         if has_dxvk {

@@ -6,6 +6,7 @@ description = "Deus Exe rewrite: local launcher UI"
 
 [dependencies]
 deusexe-core = { path = "../deusexe-core" }
+deusexe-platform = { path = "../deusexe-platform" }
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
