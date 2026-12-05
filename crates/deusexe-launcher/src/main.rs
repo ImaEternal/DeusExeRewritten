@@ -1,16 +1,17 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use deusexe_core::cli::{ENV_GAME_NAME, ENV_LOCAL_DATA, Options};
-use deusexe_core::dxvk;
 use deusexe_core::ini::Ini;
 use deusexe_core::paths::GamePaths;
 use deusexe_core::settings::{DEFAULT_RES, MAX_GUI_SCALE, Settings};
+use deusexe_core::{datadirs, dxvk, renderers};
 use deusexe_modkit::{catalog, download, mods as modkit};
 use deusexe_platform::{self as platform, Install};
 use http::HeaderMap;
 use serde::Deserialize;
 use topcoat::context::{Cx, context};
-use topcoat::router::content::Form;
+use topcoat::router::content::{Form, RawForm};
 use topcoat::router::{Router, page, route};
 use topcoat::view::{View, view};
 
@@ -70,6 +71,8 @@ async fn main() {
         .page(install_from_file)
         .page(install_from_catalog)
         .page(open_data)
+        .page(datadirs_page)
+        .page(save_datadirs)
         .route(icon_asset)
         .route(hero_asset)
         .build();
@@ -129,6 +132,42 @@ async fn downloads_page(cx: &Cx) -> topcoat::Result<impl View> {
     let state = context::<LauncherState>(cx);
     let settings = load_settings(&state.paths);
     render_downloads(cx, settings, state, String::new(), Vec::new()).await
+}
+
+#[page("/datadirs")]
+async fn datadirs_page(cx: &Cx) -> topcoat::Result<impl View> {
+    let state = context::<LauncherState>(cx);
+    render_datadirs(cx, state, String::new(), Vec::new()).await
+}
+
+#[page(POST "/datadirs/save")]
+async fn save_datadirs(cx: &Cx, RawForm(bytes): RawForm) -> topcoat::Result<impl View> {
+    let state = context::<LauncherState>(cx);
+    let pairs: Vec<(String, String)> = form_urlencoded::parse(&bytes).into_owned().collect();
+    let mut encoded: HashMap<String, String> = HashMap::new();
+    for (key, value) in &pairs {
+        if let Some(index) = key.strip_prefix('e') {
+            encoded.insert(index.to_owned(), value.clone());
+        }
+    }
+    let mut checked = Vec::new();
+    for (key, _) in &pairs {
+        if let Some(index) = key.strip_prefix('d') {
+            if let Some(value) = encoded.get(index) {
+                for entry in value.split('|').filter(|e| !e.is_empty()) {
+                    checked.push(entry.to_owned());
+                }
+            }
+        }
+    }
+
+    let mut system = read_ini(&state.paths.system_ini).unwrap_or_default();
+    let defaults = read_ini(&state.paths.system_dir.join("Default.ini"))
+        .map(|ini| datadirs::default_paths(&ini))
+        .unwrap_or_default();
+    datadirs::apply(&mut system, &defaults, &checked);
+    write_ini(&state.paths.system_ini, &system)?;
+    render_datadirs(cx, state, "Data directories saved.".into(), Vec::new()).await
 }
 
 #[page(POST "/save")]
@@ -412,6 +451,7 @@ async fn sidebar(cx: &Cx, active: String, game_root: String) -> topcoat::Result<
             <nav>
                 <a href="/" class=(if active == "settings" { "active" } else { "" })><b></b>"SETTINGS"</a>
                 <a href="/mods" class=(if active == "mods" { "active" } else { "" })><b></b>"MODS"</a>
+                <a href="/datadirs" class=(if active == "datadirs" { "active" } else { "" })><b></b>"DATA DIRS"</a>
                 <a href="/downloads" class=(if active == "downloads" { "active" } else { "" })><b></b>"DOWNLOADER"</a>
             </nav>
             <div class="side-note">
@@ -476,6 +516,16 @@ async fn render_settings(
     };
     let game_root = state.game_root.display().to_string();
     let active_mod = s.active_mod.clone();
+    let mut resolutions = display_resolutions();
+    if !resolutions.contains(&(s.res_x, s.res_y)) {
+        resolutions.push((s.res_x, s.res_y));
+        resolutions.sort_by_key(|(w, h)| (*w, *h));
+    }
+    let current_res = format!("{}x{}", s.res_x, s.res_y);
+    let is_standard = resolutions
+        .iter()
+        .any(|(w, h)| format!("{w}x{h}") == current_res);
+    let renderer_list = renderers::discover(&state.paths.system_dir);
 
     Ok(view! {
         <!DOCTYPE html>
@@ -527,9 +577,15 @@ async fn render_settings(
                                 <div class="row">
                                     <label>"Resolution"</label>
                                     <div class="pair">
-                                        <input type="number" name="res_x" min="1" max="16384" value=(s.res_x)>
+                                        <select name="res_choice">
+                                            for (w, h) in &resolutions {
+                                                <option value=(format!("{w}x{h}")) selected=(format!("{w}x{h}") == current_res)>(format!("{w} x {h}"))</option>
+                                            }
+                                            <option value="custom" selected=(!is_standard)>"Custom"</option>
+                                        </select>
+                                        <input type="number" name="res_x" min="1" max="16384" value=(s.res_x) title="Custom width">
                                         <span class="x">"x"</span>
-                                        <input type="number" name="res_y" min="1" max="16384" value=(s.res_y)>
+                                        <input type="number" name="res_y" min="1" max="16384" value=(s.res_y) title="Custom height">
                                     </div>
                                 </div>
                                 <div class="row">
@@ -558,10 +614,9 @@ async fn render_settings(
                                     <label>"Renderer"</label>
                                     <input type="text" name="renderer" value=(s.renderer) list="renderers">
                                     <datalist id="renderers">
-                                        <option value="D3DDrv.D3DRenderDevice">"D3DDrv.D3DRenderDevice"</option>
-                                        <option value="OpenGLDrv.OpenGLRenderDevice">"OpenGLDrv.OpenGLRenderDevice"</option>
-                                        <option value="SoftDrv.SoftwareRenderDevice">"SoftDrv.SoftwareRenderDevice"</option>
-                                        <option value="GlideDrv.GlideRenderDevice">"GlideDrv.GlideRenderDevice"</option>
+                                        for r in &renderer_list {
+                                            <option value=(r.class.clone()) label=(r.caption.clone())>(r.caption.clone())</option>
+                                        }
                                     </datalist>
                                 </div>
                                 <div class="row">
@@ -809,6 +864,136 @@ async fn render_downloads(
     })
 }
 
+struct DataDirRow {
+    dir: String,
+    entries: Vec<String>,
+    checked: bool,
+}
+
+fn data_dir_rows(state: &LauncherState, system: &Ini) -> (Vec<DataDirRow>, Vec<String>) {
+    let defaults = read_ini(&state.paths.system_dir.join("Default.ini"))
+        .map(|ini| datadirs::default_paths(&ini))
+        .unwrap_or_default();
+    let current = datadirs::current_paths(system);
+    let ints = datadirs::current_int_paths(system);
+    let all: Vec<&String> = current.iter().chain(ints.iter()).collect();
+
+    let mut rows: Vec<DataDirRow> = datadirs::scan(&state.game_root)
+        .into_iter()
+        .map(|candidate| DataDirRow {
+            checked: candidate
+                .entries
+                .iter()
+                .any(|entry| all.iter().any(|value| value.eq_ignore_ascii_case(entry))),
+            dir: candidate.dir,
+            entries: candidate.entries,
+        })
+        .collect();
+
+    for entry in all {
+        if defaults.iter().any(|d| d.eq_ignore_ascii_case(entry)) {
+            continue;
+        }
+        if rows
+            .iter()
+            .any(|row| row.entries.iter().any(|e| e.eq_ignore_ascii_case(entry)))
+        {
+            continue;
+        }
+        rows.push(DataDirRow {
+            dir: entry.clone(),
+            entries: vec![entry.clone()],
+            checked: true,
+        });
+    }
+    (rows, defaults)
+}
+
+async fn render_datadirs(
+    cx: &Cx,
+    state: &LauncherState,
+    notice: String,
+    errors: Vec<String>,
+) -> topcoat::Result<impl View> {
+    let system = read_ini(&state.paths.system_ini).unwrap_or_default();
+    let (rows, defaults) = data_dir_rows(state, &system);
+    let game_root = state.game_root.display().to_string();
+
+    Ok(view! {
+        <!DOCTYPE html>
+        <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>"Data directories // Deus Exe"</title>
+                <link rel="icon" type="image/png" href="/assets/icon.png">
+                <style>(STYLE)</style>
+            </head>
+            <body>
+                <div class="backdrop"></div>
+                <div class="scanlines"></div>
+                <div class="frame">
+                    sidebar(active: "datadirs".to_string(), game_root: game_root)
+                    <main>
+                        page_head(title: "Data directories".to_string(), subtitle: "Choose which folders the game loads packages, maps and .int overrides from.".to_string())
+
+                        messages(notice: notice, errors: errors)
+
+                        <form method="post" action="/datadirs/save">
+                            <section class="panel">
+                                <h2>"Custom paths"</h2>
+                                <p class="hint">"Checked folders are written as Paths entries in [Core.System]; .int folders go to [DeusExe] IntPaths instead. Defaults stay untouched."</p>
+                                if rows.is_empty() {
+                                    <p class="empty">"No package folders found under the game directory."</p>
+                                }
+                                for (i, row) in rows.iter().enumerate() {
+                                    <label class="dirrow">
+                                        <input type="checkbox" name=(format!("d{i}")) checked=(row.checked)>
+                                        <input type="hidden" name=(format!("e{i}")) value=(row.entries.join("|"))>
+                                        <span>
+                                            <b>(row.dir.clone())</b>
+                                            <em>(row.entries.join("  /  "))</em>
+                                        </span>
+                                    </label>
+                                }
+                                <div class="actions">
+                                    <button type="submit">"SAVE DATA DIRECTORIES"</button>
+                                </div>
+                            </section>
+                        </form>
+
+                        <section class="panel">
+                            <h2>"Always loaded"</h2>
+                            <p class="hint">"From Default.ini; these are re-added automatically and cannot be disabled."</p>
+                            <ul class="plain">
+                                for path in &defaults {
+                                    <li><code>(path)</code></li>
+                                }
+                            </ul>
+                        </section>
+
+                        <footer>
+                            <p>"Deus Ex is © Ion Storm / Eidos. Artwork is read from the game and this project only."</p>
+                            <p>"Deus Exe Rewritten // Rust"</p>
+                        </footer>
+                    </main>
+                </div>
+            </body>
+        </html>
+    })
+}
+
+fn display_resolutions() -> Vec<(u32, u32)> {
+    #[cfg(windows)]
+    {
+        deusexe_win::resolutions()
+    }
+    #[cfg(not(windows))]
+    {
+        deusexe_core::display::fallback_resolutions()
+    }
+}
+
 fn load_settings(paths: &GamePaths) -> Settings {
     let system = read_ini(&paths.system_ini).unwrap_or_default();
     let user = read_ini(&paths.user_ini).unwrap_or_default();
@@ -871,6 +1056,7 @@ struct CatalogForm {
 struct SettingsForm {
     mode: String,
     borderless_all_monitors: Option<String>,
+    res_choice: String,
     res_x: String,
     res_y: String,
     bit_depth: String,
@@ -901,8 +1087,28 @@ impl SettingsForm {
             }
         };
 
-        let res_x = parse_u32(&self.res_x, "Horizontal resolution", 1, 16384, &mut errors);
-        let res_y = parse_u32(&self.res_y, "Vertical resolution", 1, 16384, &mut errors);
+        let (res_x, res_y) = if self.res_choice == "custom" {
+            (
+                parse_u32(&self.res_x, "Horizontal resolution", 1, 16384, &mut errors),
+                parse_u32(&self.res_y, "Vertical resolution", 1, 16384, &mut errors),
+            )
+        } else {
+            match self.res_choice.split_once('x') {
+                Some((w, h)) => match (w.parse::<u32>(), h.parse::<u32>()) {
+                    (Ok(w), Ok(h)) if (1..=16384).contains(&w) && (1..=16384).contains(&h) => {
+                        (w, h)
+                    }
+                    _ => {
+                        errors.push(format!("Unknown resolution '{}'.", self.res_choice));
+                        (DEFAULT_RES.0, DEFAULT_RES.1)
+                    }
+                },
+                None => {
+                    errors.push(format!("Unknown resolution '{}'.", self.res_choice));
+                    (DEFAULT_RES.0, DEFAULT_RES.1)
+                }
+            }
+        };
         let bit_depth = match self.bit_depth.as_str() {
             "16" => 16,
             "32" => 32,
@@ -1188,6 +1394,16 @@ input:focus, select:focus { outline: 1px solid var(--cyan); outline-offset: 1px;
 .inline-form .row { min-height: 36px; }
 .inline-form button { justify-self: start; margin-top: 6px; }
 
+.dirrow {
+    display: flex; align-items: flex-start; gap: 12px; padding: 10px 2px;
+    border-top: 1px solid rgba(86, 164, 214, .14); cursor: pointer;
+}
+.dirrow:first-of-type { border-top: 0; }
+.dirrow input[type=checkbox] { margin-top: 4px; accent-color: var(--cyan); }
+.dirrow b { display: block; color: #dcebf5; font-size: 13px; font-weight: 600; }
+.dirrow em { display: block; color: var(--dim); font-size: 10px; font-style: normal; word-break: break-all; }
+ul.plain { margin: 0; padding-left: 18px; color: var(--dim); }
+ul.plain li { margin: 4px 0; }
 .paths { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 14px; }
 .paths p { display: flex; gap: 12px; margin: 5px 0; font-size: 11px; }
 .paths span { flex: 0 0 58px; color: var(--amber); letter-spacing: .18em; }

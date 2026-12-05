@@ -21,7 +21,7 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/gmdx",
         download_id: Some(124938),
         automatic: true,
-        note: "2 GB NSIS installer (7-Zip)",
+        note: "2 GB NSIS installer",
     },
     ModEntry {
         id: "revision",
@@ -39,7 +39,7 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/the-nameless-mod",
         download_id: Some(257283),
         automatic: true,
-        note: "NSIS installer (7-Zip)",
+        note: "NSIS installer",
     },
     ModEntry {
         id: "malkavian",
@@ -102,7 +102,7 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/nihilum",
         download_id: Some(223958),
         automatic: true,
-        note: "7z + NSIS installer (7-Zip)",
+        note: "7z SFX + NSIS installer",
     },
 ];
 

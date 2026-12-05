@@ -163,6 +163,68 @@ impl Ini {
         })
     }
 
+    /// Replaces every occurrence of a repeated key, preserving the section's
+    /// position and comments. Used for Unreal's multi-valued `Paths` entries.
+    pub fn set_all(&mut self, section: &str, key: &str, values: &[String]) {
+        let mut start = None;
+        let mut end = self.lines.len();
+        for (i, line) in self.lines.iter().enumerate() {
+            if let Line::Section(name) = line {
+                match start {
+                    None if name.eq_ignore_ascii_case(section) => start = Some(i),
+                    None => {}
+                    Some(_) => {
+                        end = i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        let Some(start) = start else {
+            if values.is_empty() {
+                return;
+            }
+            if !self.lines.is_empty() && !matches!(self.lines.last(), Some(Line::Blank)) {
+                self.lines.push(Line::Blank);
+            }
+            self.lines.push(Line::Section(section.to_owned()));
+            for value in values {
+                self.lines.push(Line::Key(key.to_owned(), value.clone()));
+            }
+            return;
+        };
+
+        let mut insert_at = None;
+        let mut i = start + 1;
+        while i < end {
+            if let Line::Key(k, _) = &self.lines[i] {
+                if k.eq_ignore_ascii_case(key) {
+                    self.lines.remove(i);
+                    end -= 1;
+                    insert_at.get_or_insert(i);
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        let at = insert_at.unwrap_or(end);
+        for (offset, value) in values.iter().enumerate() {
+            self.lines
+                .insert(at + offset, Line::Key(key.to_owned(), value.clone()));
+        }
+    }
+
+    pub fn section_names(&self) -> Vec<&str> {
+        self.lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Section(name) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn get_int(&self, section: &str, key: &str) -> Option<i64> {
         self.get(section, key)?.trim().parse().ok()
     }
@@ -305,6 +367,24 @@ mod tests {
         assert_eq!(ini.get("S", "Off"), Some("False"));
         ini.set("S", "Yes", "yes");
         assert_eq!(ini.get_bool("S", "Yes"), Some(false));
+    }
+
+    #[test]
+    fn set_all_replaces_repeated_keys() {
+        let mut ini =
+            Ini::parse("[Core.System]\nPaths=..\\System\\*.u\nPaths=..\\Maps\\*.dx\nOther=1\n");
+        ini.set_all(
+            "Core.System",
+            "Paths",
+            &["..\\System\\*.u".into(), "..\\Mod\\*.u".into()],
+        );
+        let text = ini.to_string_lossy();
+        assert_eq!(
+            text.trim_end(),
+            "[Core.System]\nPaths=..\\System\\*.u\nPaths=..\\Mod\\*.u\nOther=1"
+        );
+        ini.set_all("Core.System", "Paths", &[]);
+        assert_eq!(ini.to_string_lossy().trim_end(), "[Core.System]\nOther=1");
     }
 
     #[test]

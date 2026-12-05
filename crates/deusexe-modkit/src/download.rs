@@ -217,17 +217,25 @@ pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
 }
 
 fn extract_installer(installer: &Path, dest: &Path) -> Result<(), String> {
+    let head = read_head(installer, 4 * 1024 * 1024)?;
+    if let Some(offset) = seven_zip_sfx_offset(&head) {
+        return extract_7z_sfx(installer, offset, dest);
+    }
     if inno::Inno::open(installer).is_ok() {
         return extract_inno(installer, dest);
     }
-    let head = read_head(installer, 1024 * 1024)?;
-    let looks_nsis = head.windows(8).any(|window| window == b"Nullsoft");
-    if looks_nsis || newtua_nsis::NsisArchive::recognize(&head) {
-        if let Ok(()) = extract_nsis(installer, dest) {
-            return Ok(());
+    let looks_nsis = head.windows(8).any(|window| window == b"Nullsoft")
+        || head.windows(4).any(|window| window == b"NSIS");
+    if looks_nsis {
+        match extract_nsis(installer, dest) {
+            Ok(()) => return Ok(()),
+            Err(nsis_error) => {
+                // Exotic NSIS builds may still fail; 7-Zip reads those as well.
+                return extract_with_7z(installer, dest).map_err(|seven_error| {
+                    format!("NSIS parser: {nsis_error}; 7-Zip: {seven_error}")
+                });
+            }
         }
-        // NSIS 2 and several SFX variants are not supported by the pure-Rust
-        // parser; 7-Zip reads those as well.
     }
     extract_with_7z(installer, dest)
         .map_err(|e| format!("installer is not extractable automatically: {e}"))
@@ -271,6 +279,42 @@ fn find_7z() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
+fn seven_zip_sfx_offset(head: &[u8]) -> Option<u64> {
+    const SIGNATURE: [u8; 6] = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
+    let mut start = 0;
+    while let Some(position) = head[start..]
+        .windows(SIGNATURE.len())
+        .position(|window| window == SIGNATURE)
+    {
+        let offset = start + position;
+        // The 20 bytes after version+CRC are covered by StartHeaderCRC; this
+        // rejects the signature bytes that occur inside SFX config data.
+        if offset + 32 <= head.len() {
+            let expected = u32::from_le_bytes(head[offset + 8..offset + 12].try_into().ok()?);
+            let actual = crc32fast::hash(&head[offset + 12..offset + 32]);
+            if expected == actual {
+                return Some(offset as u64);
+            }
+        }
+        start = offset + 1;
+    }
+    None
+}
+
+fn extract_7z_sfx(installer: &Path, offset: u64, dest: &Path) -> Result<(), String> {
+    use std::io::{Seek, SeekFrom};
+    let mut source = File::open(installer).map_err(|e| e.to_string())?;
+    source
+        .seek(SeekFrom::Start(offset))
+        .map_err(|e| e.to_string())?;
+    let temp = TempDir::new("sfx")?;
+    let payload = temp.path().join("payload.7z");
+    let mut out = File::create(&payload).map_err(|e| e.to_string())?;
+    std::io::copy(&mut source, &mut out).map_err(|e| e.to_string())?;
+    drop(out);
+    extract_7z(&payload, dest)
+}
+
 fn read_head(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let mut head = vec![0u8; limit];
@@ -301,26 +345,33 @@ fn extract_inno(installer: &Path, dest: &Path) -> Result<(), String> {
 }
 
 fn extract_nsis(installer: &Path, dest: &Path) -> Result<(), String> {
-    let file = File::open(installer).map_err(|e| e.to_string())?;
-    let archive = newtua_nsis::NsisArchive::open(file)
-        .map_err(|e| format!("cannot read NSIS installer: {e}"))?;
-    for (index, entry) in archive.entries().iter().enumerate() {
-        let name = String::from_utf8_lossy(entry.name()).replace('\\', "/");
+    let data = std::fs::read(installer).map_err(|e| format!("cannot read installer: {e}"))?;
+    const NSIS_BUDGET: usize = 8 * 1024 * 1024 * 1024;
+    let archive = nsis::NsisInstaller::builder(&data)
+        .max_decompressed_size(NSIS_BUDGET)
+        .parse()
+        .map_err(|e| format!("cannot parse NSIS installer: {e}"))?;
+    if archive.is_uninstaller() {
+        return Err("installer is an uninstaller".into());
+    }
+    for file in archive.files() {
+        let file = file.map_err(|e| format!("could not read NSIS file: {e}"))?;
+        let name = file
+            .dest_path()
+            .map_err(|e| format!("could not read NSIS destination: {e}"))?
+            .to_path()
+            .replace('\\', "/");
         let Some(relative) = safe_relative(&name) else {
             return Err("installer contains an unsafe path".into());
         };
         let out_path = dest.join(relative);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
-            continue;
-        }
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let mut out = File::create(&out_path).map_err(|e| e.to_string())?;
-        archive
-            .read_entry(index, &mut out)
-            .map_err(|e| format!("could not extract NSIS entry: {e}"))?;
+        let content = file
+            .decompress()
+            .map_err(|e| format!("could not decompress NSIS entry: {e}"))?;
+        std::fs::write(&out_path, content).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

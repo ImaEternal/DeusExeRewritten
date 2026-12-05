@@ -8,6 +8,7 @@ description = "Deus Exe rewrite: local launcher UI"
 deusexe-core = { path = "../deusexe-core" }
 deusexe-modkit = { path = "../deusexe-modkit" }
 deusexe-platform = { path = "../deusexe-platform" }
+form_urlencoded = "1"
 http = "1"
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
@@ -20,3 +21,6 @@ path = "src/main.rs"
 
 [build-dependencies]
 winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+deusexe-win = { path = "../deusexe-win" }

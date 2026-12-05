@@ -8,6 +8,7 @@ description = "Deus Exe rewrite: installed mods, ModDB catalog and archive insta
 ureq = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 sevenz-rust = "0.6"
+crc32fast = "1"
 unrar = "0.5"
 inno = { version = "0.7.6", features = ["extract"] }
-newtua-nsis = "0.1"
+nsis = "0.6"
