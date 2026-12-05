@@ -67,6 +67,11 @@ pub fn fetch_text(url: &str) -> Result<String, String> {
     let response = ureq::get(url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "text/html,application/xhtml+xml")
+        .set("Accept-Language", "en-US,en;q=0.9")
+        .set("Referer", "https://www.moddb.com/")
+        .set("Sec-Fetch-Dest", "document")
+        .set("Sec-Fetch-Mode", "navigate")
+        .set("Sec-Fetch-Site", "same-origin")
         .timeout(Duration::from_secs(30))
         .call()
         .map_err(|e| match e {
@@ -97,6 +102,8 @@ fn resolve_file_at(base: &str, id: u32) -> Result<String, String> {
 pub fn download(url: &str, dest: &Path) -> Result<String, String> {
     let response = ureq::get(url)
         .set("User-Agent", USER_AGENT)
+        .set("Accept", "*/*")
+        .set("Referer", "https://www.moddb.com/")
         .timeout(Duration::from_secs(600))
         .call()
         .map_err(|e| match e {
@@ -141,11 +148,7 @@ fn moddb_install_at(
         Format::Zip => "zip",
         Format::SevenZip => "7z",
         Format::Rar => "rar",
-        Format::Installer => {
-            return Err(format!(
-                "this mod ships as an installer ({final_url}); install it manually"
-            ));
-        }
+        Format::Installer => "exe",
         Format::Unknown => return Err(format!("unsupported download format: {final_url}")),
     };
     let named = temp.path().join(format!("mod.{extension}"));
@@ -183,7 +186,17 @@ pub fn install_archive(
     }
     let temp = TempDir::new("extract")?;
     extract_archive(archive, temp.path())?;
-    let content = find_content_root(temp.path())?;
+    let content = match find_content_root(temp.path()) {
+        Ok(content) => content,
+        Err(root_error) => {
+            let Some(installer) = find_installer(temp.path())? else {
+                return Err(root_error);
+            };
+            let inner = temp.path().join("__installer");
+            extract_installer(&installer, &inner)?;
+            find_content_root(&inner)?
+        }
+    };
 
     std::fs::create_dir_all(game_root).map_err(|e| e.to_string())?;
     if std::fs::rename(&content, &target).is_err() {
@@ -198,12 +211,135 @@ pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
         Format::Zip => extract_zip(archive, dest),
         Format::SevenZip => extract_7z(archive, dest),
         Format::Rar => extract_rar(archive, dest),
-        Format::Installer => Err(
-            "this mod ships as an installer, which the launcher will not run; use the installer manually"
-                .into(),
-        ),
+        Format::Installer => extract_installer(archive, dest),
         Format::Unknown => Err("unsupported archive format".into()),
     }
+}
+
+fn extract_installer(installer: &Path, dest: &Path) -> Result<(), String> {
+    if inno::Inno::open(installer).is_ok() {
+        return extract_inno(installer, dest);
+    }
+    let head = read_head(installer, 1024 * 1024)?;
+    let looks_nsis = head.windows(8).any(|window| window == b"Nullsoft");
+    if looks_nsis || newtua_nsis::NsisArchive::recognize(&head) {
+        if let Ok(()) = extract_nsis(installer, dest) {
+            return Ok(());
+        }
+        // NSIS 2 and several SFX variants are not supported by the pure-Rust
+        // parser; 7-Zip reads those as well.
+    }
+    extract_with_7z(installer, dest)
+        .map_err(|e| format!("installer is not extractable automatically: {e}"))
+}
+
+fn extract_with_7z(installer: &Path, dest: &Path) -> Result<(), String> {
+    let tool = find_7z().ok_or("7-Zip is not installed")?;
+    let status = std::process::Command::new(&tool)
+        .arg("x")
+        .arg("-y")
+        .arg(format!("-o{}", dest.display()))
+        .arg(installer)
+        .status()
+        .map_err(|e| format!("could not run {}: {e}", tool.display()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{} exited with {status}", tool.display()))
+    }
+}
+
+fn find_7z() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("DEUSEXE_7Z") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|paths| {
+            std::env::split_paths(&paths)
+                .flat_map(|dir| ["7z", "7za", "7z.exe", "7za.exe"].map(|name| dir.join(name)))
+                .collect()
+        })
+        .unwrap_or_default();
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(dir) = std::env::var_os(var) {
+            candidates.push(PathBuf::from(dir).join("7-Zip").join("7z.exe"));
+        }
+    }
+    candidates.into_iter().find(|path| path.is_file())
+}
+
+fn read_head(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut head = vec![0u8; limit];
+    let read = file.read(&mut head).map_err(|e| e.to_string())?;
+    head.truncate(read);
+    Ok(head)
+}
+
+fn extract_inno(installer: &Path, dest: &Path) -> Result<(), String> {
+    let mut inno = inno::Inno::open(installer)
+        .map_err(|e| format!("cannot read Inno Setup installer: {e}"))?;
+    for item in inno.files() {
+        let (entry, data) = item.map_err(|e| format!("could not extract Inno file: {e}"))?;
+        let Some(name) = entry.file().normalized_destination() else {
+            continue;
+        };
+        let normalized = name.replace('\\', "/");
+        let Some(relative) = safe_relative(&normalized) else {
+            return Err("installer contains an unsafe path".into());
+        };
+        let out_path = dest.join(relative);
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&out_path, data).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn extract_nsis(installer: &Path, dest: &Path) -> Result<(), String> {
+    let file = File::open(installer).map_err(|e| e.to_string())?;
+    let archive = newtua_nsis::NsisArchive::open(file)
+        .map_err(|e| format!("cannot read NSIS installer: {e}"))?;
+    for (index, entry) in archive.entries().iter().enumerate() {
+        let name = String::from_utf8_lossy(entry.name()).replace('\\', "/");
+        let Some(relative) = safe_relative(&name) else {
+            return Err("installer contains an unsafe path".into());
+        };
+        let out_path = dest.join(relative);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut out = File::create(&out_path).map_err(|e| e.to_string())?;
+        archive
+            .read_entry(index, &mut out)
+            .map_err(|e| format!("could not extract NSIS entry: {e}"))?;
+    }
+    Ok(())
+}
+
+fn find_installer(dir: &Path) -> Result<Option<PathBuf>, String> {
+    let mut installers: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("msi"))
+        })
+        .collect();
+    installers.sort();
+    Ok((installers.len() == 1).then(|| installers.remove(0)))
 }
 
 fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
@@ -516,6 +652,81 @@ mod tests {
     fn live_malkavian_install() {
         let game = temp("live-malkavian");
         let installed = moddb_install(&game, "Malkavian Mod", 179060).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~2 GB NSIS installer from ModDB"]
+    fn live_gmdx_nsis() {
+        let game = temp("live-gmdx");
+        let installed = moddb_install(&game, "GMDX", 124938).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~1.1 GB installer from ModDB"]
+    fn live_nameless_installer() {
+        let game = temp("live-nameless");
+        let installed = moddb_install(&game, "Nameless", 257283).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~487 MB 7z from ModDB"]
+    fn live_nihilum_7z() {
+        let game = temp("live-nihilum");
+        let installed = moddb_install(&game, "Nihilum", 223958).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~442 MB ZIP from ModDB"]
+    fn live_layd_zip() {
+        let game = temp("live-layd");
+        let installed = moddb_install(&game, "Lay D Denton", 224391).unwrap();
+        let system = installed.join("System");
+        let count = std::fs::read_dir(&system).unwrap().count();
+        println!(
+            "installed {} with {} System files",
+            installed.display(),
+            count
+        );
+        assert!(count > 0);
+    }
+
+    #[test]
+    #[ignore = "downloads ~305 MB Inno Setup installer from ModDB"]
+    fn live_2027_installer() {
+        let game = temp("live-2027");
+        let installed = moddb_install(&game, "2027", 36637).unwrap();
         let system = installed.join("System");
         let count = std::fs::read_dir(&system).unwrap().count();
         println!(
