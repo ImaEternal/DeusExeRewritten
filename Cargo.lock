@@ -381,6 +381,16 @@ name = "deusexe-core"
 version = "0.1.0"
 
 [[package]]
+name = "deusexe-game"
+version = "0.1.0"
+dependencies = [
+ "deusexe-core",
+ "deusexe-plugin",
+ "deusexe-win",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "deusexe-launcher"
 version = "0.1.0"
 dependencies = [

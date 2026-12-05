@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/deusexe-core",
+    "crates/deusexe-game",
     "crates/deusexe-launcher",
     "crates/deusexe-modkit",
     "crates/deusexe-plugin",
