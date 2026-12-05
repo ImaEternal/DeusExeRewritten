@@ -222,7 +222,7 @@ pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
     match format_for(&archive.to_string_lossy()) {
         Format::Zip => extract_zip(archive, dest),
         Format::SevenZip => extract_7z(archive, dest),
-        Format::Rar => extract_rar(archive, dest),
+        Format::Rar => extract_with_7z(archive, dest),
         Format::Wim => extract_with_7z(archive, dest),
         Format::Installer => extract_installer(archive, dest),
         Format::Unknown => Err("unsupported archive format".into()),
@@ -509,47 +509,6 @@ fn extract_7z(archive: &Path, dest: &Path) -> Result<(), String> {
         Ok(true)
     })
     .map_err(|e| format!("could not extract 7z archive: {e}"))
-}
-
-fn extract_rar(archive: &Path, dest: &Path) -> Result<(), String> {
-    validate_rar_paths(archive)?;
-    let mut open = unrar::Archive::new(archive)
-        .open_for_processing()
-        .map_err(|e| format!("cannot open RAR archive: {e}"))?;
-    while let Some(header) = open
-        .read_header()
-        .map_err(|e| format!("corrupt RAR archive: {e}"))?
-    {
-        let is_file = header.entry().is_file();
-        open = if is_file && header.entry().filename.to_string_lossy() != "" {
-            header
-                .extract_with_base(dest)
-                .map_err(|e| format!("could not extract RAR entry: {e}"))?
-        } else {
-            header
-                .skip()
-                .map_err(|e| format!("could not skip RAR entry: {e}"))?
-        };
-    }
-    Ok(())
-}
-
-fn validate_rar_paths(archive: &Path) -> Result<(), String> {
-    let mut open = unrar::Archive::new(archive)
-        .open_for_processing()
-        .map_err(|e| format!("cannot open RAR archive: {e}"))?;
-    while let Some(header) = open
-        .read_header()
-        .map_err(|e| format!("corrupt RAR archive: {e}"))?
-    {
-        if safe_relative(&header.entry().filename.to_string_lossy()).is_none() {
-            return Err("archive contains an unsafe path".into());
-        }
-        open = header
-            .skip()
-            .map_err(|e| format!("could not read RAR archive: {e}"))?;
-    }
-    Ok(())
 }
 
 fn safe_relative(name: &str) -> Option<PathBuf> {

@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -54,6 +56,13 @@ async fn main() {
         .as_ref()
         .map(|i| i.game_root.clone())
         .unwrap_or_else(|| paths.game_root.clone());
+
+    let port = std::env::var("PORT").unwrap_or_else(|_| "3000".into());
+    let url = format!("http://127.0.0.1:{port}");
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        open_browser(&url);
+    });
 
     let router = Router::builder()
         .with(LauncherState {
@@ -981,6 +990,17 @@ async fn render_datadirs(
             </body>
         </html>
     })
+}
+
+fn open_browser(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 fn display_resolutions() -> Vec<(u32, u32)> {
