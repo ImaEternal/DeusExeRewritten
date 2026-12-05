@@ -1,0 +1,16 @@
+[package]
+name = "deusexe-launcher"
+version.workspace = true
+edition.workspace = true
+description = "Deus Exe rewrite: local launcher UI"
+
+[dependencies]
+deusexe-core = { path = "../deusexe-core" }
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+topcoat = "0.12"
+
+[[bin]]
+name = "deusexe-launcher"
+path = "src/main.rs"

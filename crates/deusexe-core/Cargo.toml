@@ -1,0 +1,7 @@
+[package]
+name = "deusexe-core"
+version.workspace = true
+edition.workspace = true
+description = "Deus Exe rewrite: configuration, paths and game settings"
+
+[dependencies]
