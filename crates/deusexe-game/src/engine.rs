@@ -15,6 +15,16 @@ pub struct Devices {
     pub feedback: *mut c_void,
     pub file_manager: *mut c_void,
     pub config_factory: ffi::ConfigFactory,
+    raw: *mut c_void,
+}
+
+impl Drop for Devices {
+    fn drop(&mut self) {
+        #[cfg(deusex_shim)]
+        if !self.raw.is_null() {
+            unsafe { shim::destroy(self.raw as *mut shim::RawDevices) };
+        }
+    }
 }
 
 /// # Safety
@@ -48,8 +58,54 @@ pub unsafe fn shutdown() {
     }
 }
 
-/// Builds the engine device objects. Not implemented yet: the classes are
-/// C++ objects with vtables, so they cannot be replaced by zeroed memory.
+#[cfg(deusex_shim)]
+mod shim {
+    use super::ffi;
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    pub struct RawDevices {
+        pub malloc: *mut c_void,
+        pub log: *mut c_void,
+        pub error: *mut c_void,
+        pub feedback: *mut c_void,
+        pub files: *mut c_void,
+        pub config_factory: ffi::ConfigFactory,
+    }
+
+    unsafe extern "C" {
+        pub fn DeusExeCreateDevices() -> *mut RawDevices;
+        pub fn DeusExeDestroyDevices(devices: *mut RawDevices);
+    }
+
+    pub unsafe fn destroy(devices: *mut RawDevices) {
+        unsafe { DeusExeDestroyDevices(devices) };
+    }
+}
+
+/// Builds the engine device objects through the small C++ shim. Without the
+/// game headers at build time this returns `None` and the executable refuses
+/// to call `appInit` with null objects.
 pub fn devices() -> Option<Devices> {
-    None
+    #[cfg(deusex_shim)]
+    {
+        let raw = unsafe { shim::DeusExeCreateDevices() };
+        if raw.is_null() {
+            return None;
+        }
+        let devices = unsafe { &*raw };
+        return Some(Devices {
+            malloc: devices.malloc,
+            log: devices.log,
+            error: devices.error,
+            feedback: devices.feedback,
+            file_manager: devices.files,
+            config_factory: devices.config_factory,
+            raw: raw as *mut c_void,
+        });
+    }
+    #[cfg(not(deusex_shim))]
+    {
+        None
+    }
 }
