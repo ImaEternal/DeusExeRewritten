@@ -193,16 +193,19 @@ pub fn download_with_progress(
 
 /// One-click install from a curated ModDB file id.
 pub fn moddb_install(game_root: &Path, mod_name: &str, file_id: u32) -> Result<PathBuf, String> {
-    moddb_install_with_progress(game_root, mod_name, file_id, |_, _| {})
+    moddb_install_with_progress(game_root, mod_name, file_id, None, |_, _| {})
 }
 
+/// `overlay` is the content folder name for mods that unpack into the game
+/// folder itself (see [`install_overlay`]); `None` installs a mod folder.
 pub fn moddb_install_with_progress(
     game_root: &Path,
     mod_name: &str,
     file_id: u32,
+    overlay: Option<&str>,
     progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
-    moddb_install_at(MODDB, game_root, mod_name, file_id, progress)
+    moddb_install_at(MODDB, game_root, mod_name, file_id, overlay, progress)
 }
 
 fn moddb_install_at(
@@ -210,6 +213,7 @@ fn moddb_install_at(
     game_root: &Path,
     mod_name: &str,
     file_id: u32,
+    overlay: Option<&str>,
     progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
     let mirror = resolve_file_at(base, file_id)?;
@@ -226,9 +230,12 @@ fn moddb_install_at(
     };
     let named = temp.path().join(format!("mod.{extension}"));
     std::fs::rename(&archive, &named).map_err(|e| format!("cannot prepare archive: {e}"))?;
-    let result = install_archive(game_root, mod_name, &named)
-        .map_err(|error| format!("{error} (downloaded {final_url})"));
-    if result.is_err()
+    let result = match overlay {
+        Some(folder) => install_overlay(game_root, folder, &named),
+        None => install_archive(game_root, mod_name, &named),
+    }
+    .map_err(|error| format!("{error} (downloaded {final_url})"));
+    if (result.is_err() || std::env::var_os("DEUSEXE_KEEP_ALL").is_some())
         && let Some(keep) = std::env::var_os("DEUSEXE_KEEP_FAILED")
     {
         let _ = std::fs::create_dir_all(&keep);
@@ -494,6 +501,74 @@ pub fn install_archive(
         }
     }
     Ok(target)
+}
+
+/// For mods built to be unpacked into the game folder itself (a `System`
+/// folder with their own exe next to a content folder). Files the game
+/// already has are kept, so the base game's own libraries are never replaced.
+/// Returns the content folder `folder`.
+pub fn install_overlay(game_root: &Path, folder: &str, archive: &Path) -> Result<PathBuf, String> {
+    let target = game_root.join(folder);
+    if target.exists() {
+        return Err(format!("'{folder}' is already installed"));
+    }
+    let temp = TempDir::new("overlay")?;
+    extract_archive(archive, temp.path())?;
+    let root = temp.path().to_path_buf();
+    if !root.join(folder).is_dir() {
+        return Err(format!("the download has no '{folder}' folder"));
+    }
+    remove_stream_leftovers(&root);
+    for entry in std::fs::read_dir(&root)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // Packaging tools and loose files at the top are not part of the mod.
+        if !entry.path().is_dir() || name.contains("Setup Creator") {
+            continue;
+        }
+        copy_missing(&entry.path(), &game_root.join(&name))?;
+    }
+    Ok(target)
+}
+
+/// Copies `from` into `to`, leaving files that already exist untouched.
+fn copy_missing(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for entry in std::fs::read_dir(from)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
+        let source = entry.path();
+        let dest = to.join(entry.file_name());
+        if source.is_dir() {
+            copy_missing(&source, &dest)?;
+        } else if !dest.exists() {
+            std::fs::copy(&source, &dest).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Installs a mod from a pinned direct download (not ModDB) as `mod_name`.
+pub fn direct_install(
+    game_root: &Path,
+    mod_name: &str,
+    url: &str,
+    pin: &str,
+    progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    if pin.trim_start_matches("content:").len() != 64 {
+        return Err("a download without a known checksum is refused".into());
+    }
+    let temp = TempDir::new("direct")?;
+    let archive = temp.path().join("mod.zip");
+    download_with_progress(url, &archive, progress)?;
+    if !crate::tool::matches_pin(&archive, pin)? {
+        return Err("the download does not match its known checksum; refusing it".into());
+    }
+    install_archive(game_root, mod_name, &archive)
 }
 
 pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
@@ -849,6 +924,9 @@ fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
         let mut entry = zip
             .by_index(index)
             .map_err(|e| format!("corrupt archive entry: {e}"))?;
+        if entry.name().trim_matches('/').is_empty() {
+            continue; // some zippers add a bare root entry
+        }
         let Some(relative) = entry.enclosed_name() else {
             return Err("archive contains an unsafe path".into());
         };
@@ -1111,7 +1189,7 @@ mod tests {
     fn resolves_mirror_and_installs_end_to_end() {
         let (base, server) = serve_moddb();
         let game = temp("e2e");
-        let installed = moddb_install_at(&base, &game, "TestMod", 7, |_, _| {}).unwrap();
+        let installed = moddb_install_at(&base, &game, "TestMod", 7, None, |_, _| {}).unwrap();
         assert!(installed.join("System/TestMod.u").is_file());
         assert!(installed.join("Textures/Test.utx").is_file());
         drop(server);
@@ -1264,9 +1342,19 @@ mod tests {
             let game = temp(&format!("all-{}", entry.id));
             let folder = crate::catalog::folder_name(entry);
             let start = std::time::Instant::now();
-            let result = match entry.download_id {
-                Some(id) => moddb_install(&game, &folder, id),
-                None => Err("no download id".into()),
+            let result = if let Some((url, pin, _)) = entry.direct {
+                direct_install(&game, &folder, url, pin, |_, _| {})
+            } else {
+                match entry.download_id {
+                    Some(id) => moddb_install_with_progress(
+                        &game,
+                        &folder,
+                        id,
+                        entry.overlay.map(|(f, _)| f),
+                        |_, _| {},
+                    ),
+                    None => Err("no download id".into()),
+                }
             };
             match result {
                 Ok(path) => {
@@ -1276,6 +1364,22 @@ mod tests {
                         .map(|e| e.file_name().to_string_lossy().into_owned())
                         .collect();
                     top.sort();
+                    if let Some(listing) = std::env::var_os("TREE") {
+                        let mut all = Vec::new();
+                        fn walk(d: &Path, base: &Path, out: &mut Vec<String>) {
+                            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                                let p = e.path();
+                                if p.is_dir() {
+                                    walk(&p, base, out);
+                                } else if let Ok(r) = p.strip_prefix(base) {
+                                    out.push(r.display().to_string());
+                                }
+                            }
+                        }
+                        walk(&path, &path, &mut all);
+                        all.sort();
+                        let _ = std::fs::write(listing, all.join("\n"));
+                    }
                     if std::env::var_os("DUMP").is_some() {
                         for dir in top.iter().filter(|n| path.join(n).is_dir()) {
                             let mut kids: Vec<String> = std::fs::read_dir(path.join(dir))
@@ -1420,5 +1524,39 @@ mod rss_tests {
         assert_eq!((out.len(), left), (100, 0));
         let mut left = 99;
         assert!(copy_limited(&mut &data[..], &mut Vec::new(), &mut left).is_err());
+    }
+
+    #[test]
+    fn overlay_install_keeps_existing_files_and_skips_packaging() {
+        let root = std::env::temp_dir().join(format!("deusexe-overlay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        std::fs::create_dir_all(game.join("System")).unwrap();
+        std::fs::write(game.join("System/Core.dll"), b"mine").unwrap();
+        let zip_path = root.join("m.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        for (name, data) in [
+            ("System/Core.dll", "theirs"),
+            ("System/TNM.exe", "exe"),
+            ("TNM2/Maps/a.dx", "map"),
+            ("Deus Ex Setup Creator Files Backup/x.bat", "junk"),
+            ("Setup.exe", "junk"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let out = install_overlay(&game, "TNM2", &zip_path).unwrap();
+        assert!(out.join("Maps/a.dx").is_file());
+        assert_eq!(
+            std::fs::read(game.join("System/Core.dll")).unwrap(),
+            b"mine"
+        );
+        assert!(game.join("System/TNM.exe").is_file());
+        assert!(!game.join("Setup.exe").exists());
+        assert!(!game.join("Deus Ex Setup Creator Files Backup").exists());
+        assert!(install_overlay(&game, "TNM2", &zip_path).is_err());
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -89,6 +89,16 @@ impl App {
                                                     {
                                                         install = Some(entry);
                                                     }
+                                                } else if let Some(app) = entry.steam_app {
+                                                    if ui.button("INSTALL VIA STEAM").clicked() {
+                                                        ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                                            format!("steam://install/{app}"),
+                                                        ));
+                                                    }
+                                                    ui.hyperlink_to(
+                                                        "STEAM",
+                                                        format!("https://store.steampowered.com/app/{app}"),
+                                                    );
                                                 } else {
                                                     ui.label(
                                                         RichText::new("MANUAL")
@@ -96,7 +106,14 @@ impl App {
                                                             .size(10.0),
                                                     );
                                                 }
-                                                ui.hyperlink_to("MODDB", entry.page);
+                                                ui.hyperlink_to(
+                                                    if entry.page.contains("moddb.com") {
+                                                        "MODDB"
+                                                    } else {
+                                                        "PAGE"
+                                                    },
+                                                    entry.page,
+                                                );
                                             },
                                         );
                                     });
@@ -124,6 +141,21 @@ impl App {
         self.start_job(format!("Installing {}…", entry.name), move |tx| {
             // Curated ids are verified stable releases; resolve RSS only when
             // the catalog has no id.
+            if let Some((url, pin, _)) = entry.direct {
+                let tx = tx.clone();
+                return download::direct_install(
+                    &game_root,
+                    &folder,
+                    url,
+                    pin,
+                    move |read, total| {
+                        if total > 0 {
+                            let _ = tx.send(JobMsg::Progress(read as f32 / total as f32));
+                        }
+                    },
+                )
+                .map(|path| format!("Installed {} into {}.", entry.name, path.display()));
+            }
             let file_id = match entry.download_id {
                 Some(id) => id,
                 None => download::latest_file_id(entry.page)?,
@@ -134,6 +166,7 @@ impl App {
                 &game_root,
                 &folder,
                 file_id,
+                entry.overlay.map(|(content, _)| content),
                 move |read, total| {
                     // One message per whole percent keeps the channel (and the UI
                     // thread draining it) quiet during multi-GB downloads.

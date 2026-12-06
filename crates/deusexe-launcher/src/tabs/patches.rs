@@ -49,7 +49,7 @@ impl App {
             } => {
                 self.start_job(format!("Installing {}…", patch.name), move |tx| {
                     let tx = tx.clone();
-                    patch_store::install_url_zip(
+                    patch_store::install_url_archive(
                         url,
                         sha256,
                         folder,
@@ -130,7 +130,26 @@ impl App {
                 .color(DIM)
                 .size(12.0),
             );
-            for patch in PATCHES {
+            for (kind, patch) in patches::KIND_ORDER.iter().flat_map(|kind| {
+                PATCHES
+                    .iter()
+                    .filter(move |p| p.kind == *kind)
+                    .map(move |p| (*kind, p))
+            }) {
+                if PATCHES
+                    .iter()
+                    .find(|p| p.kind == kind)
+                    .is_some_and(|first| std::ptr::eq(first, patch))
+                {
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new(kind.to_uppercase())
+                            .color(AMBER)
+                            .size(10.0)
+                            .strong(),
+                    );
+                    ui.separator();
+                }
                 let ok = patches::compatible(patch, &self.active_engine);
                 let has_backup =
                     patch.source.dest().is_some() && self.patch_backup(patch.id).exists();

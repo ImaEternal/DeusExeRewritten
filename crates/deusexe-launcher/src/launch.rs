@@ -134,8 +134,20 @@ pub(crate) fn mod_launcher(game_root: &Path, active_mod: &str) -> Option<PathBuf
     if active_mod.is_empty() {
         return None;
     }
-    let launch = game_root.join(active_mod).join("Launch.exe");
-    launch.is_file().then_some(launch)
+    // Stand-alone clients such as DXMP keep their launcher in System.
+    for relative in ["Launch.exe", "System/Launch.exe"] {
+        let launch = game_root.join(active_mod).join(relative);
+        if launch.is_file() {
+            return Some(launch);
+        }
+    }
+    // Mods unpacked into the game folder start from their own exe in System.
+    deusexe_modkit::MODS
+        .iter()
+        .filter_map(|m| m.overlay)
+        .find(|(folder, _)| folder.eq_ignore_ascii_case(active_mod))
+        .map(|(_, exe)| game_root.join(exe))
+        .filter(|exe| exe.is_file())
 }
 
 #[cfg(test)]
@@ -151,6 +163,17 @@ mod launcher_tests {
         assert_eq!(mod_launcher(&dir, "TNM"), None);
         std::fs::write(mod_dir.join("Launch.exe"), b"").unwrap();
         assert_eq!(mod_launcher(&dir, "TNM"), Some(mod_dir.join("Launch.exe")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn overlay_mods_start_from_their_own_exe() {
+        let dir =
+            std::env::temp_dir().join(format!("deusexe-overlay-launch-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("System")).unwrap();
+        assert_eq!(mod_launcher(&dir, "TNM2"), None);
+        std::fs::write(dir.join("System/TNM.exe"), b"").unwrap();
+        assert_eq!(mod_launcher(&dir, "TNM2"), Some(dir.join("System/TNM.exe")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

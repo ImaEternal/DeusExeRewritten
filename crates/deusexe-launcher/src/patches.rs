@@ -37,11 +37,375 @@ pub(crate) struct PatchDef {
     pub source: Source,
 }
 
+/// Kinds in the order the Patches tab lists them: multiplayer first.
+pub(crate) const KIND_ORDER: &[&str] = &[
+    "multiplayer",
+    "renderer",
+    "audio",
+    "input",
+    "executable",
+    "gamepad",
+    "fix pack",
+    "official",
+    "modding tool",
+];
+
 fn lower(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
 pub(crate) const PATCHES: &[PatchDef] = &[
+    PatchDef {
+        id: "dxmp-patch",
+        name: "DXMP Multiplayer Patch (2018)",
+        kind: "multiplayer",
+        blurb: "Community patches and multiplayer settings from the DXMP community. Single player is not affected. It replaces Launch.exe and a few System files, and Remove puts the originals back.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://www.dropbox.com/scl/fo/qel2vc00eqiewno8rk52v/AG5dCv13t9D43IPH8muwehs?rlkey=c2gmqx32c8scj8moyb597p0av&dl=0",
+            url: "https://www.dropbox.com/scl/fo/qel2vc00eqiewno8rk52v/AG5dCv13t9D43IPH8muwehs?rlkey=c2gmqx32c8scj8moyb597p0av&dl=1",
+            sha256: "content:d7d4ca21580606df7154f984d3c325ec621b00d28bce1e020134b3e8c213d0a4",
+            version: "2018",
+            folder: "Deus Ex",
+            dest: ".",
+        },
+    },
+    PatchDef {
+        id: "hx-coop",
+        name: "HX Co-op client",
+        kind: "multiplayer",
+        blurb: "Co-op client by Han. Follow its installation guide and use a fresh copy of the game.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://wiki.deusexcoop.com/index.php?title=Installation"),
+    },
+    PatchDef {
+        id: "masterserver",
+        name: "Masterserver patch and guide",
+        kind: "multiplayer",
+        blurb: "How to find and join Deus Ex multiplayer games now that GameSpy is closed.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://deusexhq.github.io/#dxms/"),
+    },
+    PatchDef {
+        id: "dxmp-mods",
+        name: "DXMP mod collection",
+        kind: "multiplayer",
+        blurb: "Multiplayer mods and addons collected on ModDB.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://www.moddb.com/games/deus-ex/addons/deusex-mods"),
+    },
+    PatchDef {
+        id: "dxmp-kb",
+        name: "DXMP knowledge base",
+        kind: "multiplayer",
+        blurb: "Guides, clans and community links for Deus Ex multiplayer.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://deusexhq.github.io/"),
+    },
+    PatchDef {
+        id: "mp-retail-patch",
+        name: "Retail disc to 1112fm patch",
+        kind: "multiplayer",
+        blurb: "For a retail disc copy: patches the game to the latest 1112fm version. Run the installer it downloads.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://coding.hanfling.de/launch/mirror/DeusExMPPatch1112fm.exe"),
+    },
+    PatchDef {
+        id: "cwdohnal-opengl",
+        name: "cwdohnal OpenGL renderer (dxglr21)",
+        kind: "renderer",
+        blurb: "OpenGL renderer by cwdohnal. Choose it under Renderer after installing.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "http://www.cwdohnal.com/utglr/",
+            url: "http://www.cwdohnal.com/utglr/dxglr21.zip",
+            sha256: "c1029421ab1bfd1f38a236cd92b21d577f505024720f8dc089b24bb8c48a462a",
+            version: "r21",
+            folder: "",
+            dest: "System",
+        },
+    },
+    PatchDef {
+        id: "cwdohnal-d3d9",
+        name: "cwdohnal Direct3D 9 renderer (dxd3d9r13)",
+        kind: "renderer",
+        blurb: "Direct3D 9 renderer by cwdohnal. Choose it under Renderer after installing.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "http://www.cwdohnal.com/utglr/",
+            url: "http://www.cwdohnal.com/utglr/dxd3d9r13.zip",
+            sha256: "9ad3dce9fa2c84c8321432958e349a93e563e7ef5a0c241a97c6b629a3f23a54",
+            version: "r13",
+            folder: "",
+            dest: "System",
+        },
+    },
+    PatchDef {
+        id: "dx11-renderer",
+        name: "Direct3D 11 renderer",
+        kind: "renderer",
+        blurb: "Unreal DirectX 11 renderer for UT, UG, Rune and Deus Ex, downloaded from ModDB.",
+        engines: &[ORIGINAL],
+        source: Source::Page(
+            "https://www.moddb.com/mods/unreal-directx11-renderer-for-ut-ug-rune-and-dx/downloads",
+        ),
+    },
+    PatchDef {
+        id: "nglide",
+        name: "nGlide wrapper",
+        kind: "renderer",
+        blurb: "Glide wrapper for the Glide renderer.",
+        engines: &[ORIGINAL],
+        source: Source::Page("http://www.zeus-software.com/downloads/nglide/d-1.html"),
+    },
+    PatchDef {
+        id: "openal",
+        name: "OpenAL audio 2.4.8",
+        kind: "audio",
+        blurb: "OpenAL sound system for Deus Ex (surround, EFX). Replaces ALAudio and related files; Remove restores them. Pick ALAudio as the audio driver in the game options afterwards.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "http://www.oldunreal.com/betatest/",
+            url: "http://www.oldunreal.com/betatest/OpenAL_v2.4.8_DeusEx.7z",
+            sha256: "fdf3773f6deb1e6b9503286e9d3aab4ae721dd95f7f86befbe6547e0a3fa3584",
+            version: "2.4.8",
+            folder: "OpenAL_v2.4.8_DeusEx",
+            dest: "System",
+        },
+    },
+    PatchDef {
+        id: "swfmod",
+        name: "SwFMOD audio",
+        kind: "audio",
+        blurb: "FMOD-based sound system.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://sourceforge.net/projects/swfmod/files/latest/download"),
+    },
+    PatchDef {
+        id: "han-cluster",
+        name: "Han's Cluster",
+        kind: "audio",
+        blurb: "Audio enhancement by Han.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://coding.hanfling.de/cluster/"),
+    },
+    PatchDef {
+        id: "extension-fix",
+        name: "Mouse speed fix (Extension.dll)",
+        kind: "input",
+        blurb: "Fixes the doubled mouse speed in menus when the mouse moves fast. Replaces Extension.dll; Remove restores it.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://coding.hanfling.de/launch/",
+            url: "https://coding.hanfling.de/launch/release/ExtensionDll-HexPatch-20220616.zip",
+            sha256: "a4f4f14965c0ed8944510c5b5ab567450e9481fc0ae9528f206cc73e4643046c",
+            version: "2022-06-16",
+            folder: "",
+            dest: "System",
+        },
+    },
+    PatchDef {
+        id: "han-launcher",
+        name: "Han's Launcher",
+        kind: "executable",
+        blurb: "Replacement launcher with many options.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://coding.hanfling.de/launch/"),
+    },
+    PatchDef {
+        id: "editor-patch",
+        name: "Hanfling's UnrealEd patch",
+        kind: "modding tool",
+        blurb: "Patched UnrealEd 1 with fixes. Adds UnrealEd.exe, UCC.exe and files to System and Help.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://coding.hanfling.de/launch/",
+            url: "https://coding.hanfling.de/launch/release/EditorPatch-20190628.zip",
+            sha256: "451ad8d4d22fdce6786baeeee8e948a3f8048de41fac3c219afb3f486e6f56df",
+            version: "2019-06-28",
+            folder: "",
+            dest: ".",
+        },
+    },
+    PatchDef {
+        id: "htk",
+        name: "Hanfling's HTK",
+        kind: "modding tool",
+        blurb: "Mesh and animation import/export tools for the editor.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://coding.hanfling.de/launch/",
+            url: "https://coding.hanfling.de/launch/release/HTK-20160618.zip",
+            sha256: "a3857880f1a5c31efa8cac1f8a03776ba6d9c6e558529fc6feea9532734ae14a",
+            version: "2016-06-18",
+            folder: "",
+            dest: "System",
+        },
+    },
+    PatchDef {
+        id: "bright181",
+        name: "Bright 181",
+        kind: "modding tool",
+        blurb: "Texture brightness tool, installed into Tools/Bright181 in the game folder.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://coding.hanfling.de/launch/",
+            url: "https://coding.hanfling.de/launch/mirror/bright181.zip",
+            sha256: "a2619532a92ff03d4899f298b8b077272440268a0fde8d0551f1e2ae3f00c228",
+            version: "181",
+            folder: "",
+            dest: "Tools/Bright181",
+        },
+    },
+    PatchDef {
+        id: "bright183",
+        name: "Bright 183",
+        kind: "modding tool",
+        blurb: "Newer Bright, installed into Tools/Bright183 in the game folder.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://coding.hanfling.de/launch/",
+            url: "https://coding.hanfling.de/launch/mirror/Bright183.zip",
+            sha256: "a9da9822786c3dd02d0ddc649f8ea15ba4dd3ac5a2cc37a094a895064ce88666",
+            version: "183",
+            folder: "",
+            dest: "Tools/Bright183",
+        },
+    },
+    PatchDef {
+        id: "alphapal",
+        name: "Alphapal",
+        kind: "modding tool",
+        blurb: "Alpha palette tool, installed into Tools/Alphapal in the game folder.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://coding.hanfling.de/launch/",
+            url: "https://coding.hanfling.de/launch/mirror/alphapal.zip",
+            sha256: "24335e479791b05ccec07f75351d62a98f0a4221349db9c951924f7ecdcb061f",
+            version: "1",
+            folder: "",
+            dest: "Tools/Alphapal",
+        },
+    },
+    PatchDef {
+        id: "map-exporter",
+        name: "PolaricEntropy's map exporter",
+        kind: "modding tool",
+        blurb: "Batch scripts that export maps. Adds Testing/MapExporter to the game folder.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://deusexhq.gitlab.io/kb/",
+            url: "https://deusexhq.gitlab.io/kb/MapExporter.zip",
+            sha256: "fd1894f5da2c045248a6f4574f928e62b0903ac137c01de54a041cbab1732a15",
+            version: "1",
+            folder: "",
+            dest: ".",
+        },
+    },
+    PatchDef {
+        id: "dx-sdk",
+        name: "Deus Ex SDK 1112f",
+        kind: "modding tool",
+        blurb: "Official SDK (installer).",
+        engines: &[ORIGINAL],
+        source: Source::Page(
+            "https://www.deusexnetwork.com/files/DX1/editing/tools/8877/DeusExSDK1112f.exe",
+        ),
+    },
+    PatchDef {
+        id: "editing-pack",
+        name: "Deus Ex Editing Pack 2.2",
+        kind: "modding tool",
+        blurb: "Editing resources (Mega).",
+        engines: &[ORIGINAL],
+        source: Source::Page(
+            "https://mega.nz/file/xdolCKhQ#mHTcieumxWGt1kxawAaHEbo26145cJsHmF97uoJDwC0",
+        ),
+    },
+    PatchDef {
+        id: "unrealed-vb",
+        name: "Visual Basic runtime for UnrealEd",
+        kind: "modding tool",
+        blurb: "Install into an empty folder.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://coding.hanfling.de/launch/mirror/unrealedfix4.exe"),
+    },
+    PatchDef {
+        id: "fixed-ucc",
+        name: "Hanfling's fixed UCC",
+        kind: "modding tool",
+        blurb: "Fixed UCC (Google Drive).",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://drive.google.com/file/d/1a7psMDbcFTcGbjj-_2yf3z9zjDZTOVTw"),
+    },
+    PatchDef {
+        id: "actorx",
+        name: "ActorX with Deus Ex support",
+        kind: "modding tool",
+        blurb: "For Max 2016 and Maya 2016.5.",
+        engines: &[ORIGINAL],
+        source: Source::Page(
+            "http://coding.hanfling.de/launch/release/ActorX-Hanfling-20170000_[Max2016_Maya2016.5].zip",
+        ),
+    },
+    PatchDef {
+        id: "markie-guide",
+        name: "Markie's modding setup guide",
+        kind: "modding tool",
+        blurb: "How to set Deus Ex up for modding.",
+        engines: &[ORIGINAL],
+        source: Source::Page(
+            "https://github.com/TheMarkie/VanillaMatters/wiki/Setting-Up-Deus-Ex-for-modding",
+        ),
+    },
+    PatchDef {
+        id: "dx-help",
+        name: "Deus Ex Help",
+        kind: "modding tool",
+        blurb: "Reference help file (MediaFire).",
+        engines: &[ORIGINAL],
+        source: Source::Page("http://www.mediafire.com/?1xpizh1h1el7epo"),
+    },
+    PatchDef {
+        id: "brush-exporter",
+        name: "Unreal Brush exporter for Blender",
+        kind: "modding tool",
+        blurb: "Works with Blender 2.7.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://gist.github.com/wallabra/40987ebe8057d1726eb042a3d1d44c41"),
+    },
+    PatchDef {
+        id: "blender-mesh",
+        name: "Blender mesh importer and exporter",
+        kind: "modding tool",
+        blurb: "UE1 vertex mesh support for Blender.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://github.com/Skywolf285/UE1-VertexMesh-Blender-IO"),
+    },
+    PatchDef {
+        id: "dxiw",
+        name: "DXIW editing files",
+        kind: "modding tool",
+        blurb: "Editing files from Planet Deus Ex.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://www.deusexnetwork.com/files/PlanetDeusEx-ru/files/dxiw"),
+    },
+    PatchDef {
+        id: "precipitation",
+        name: "Weather effects mod (Precipitation)",
+        kind: "modding tool",
+        blurb: "Weather effects for mappers.",
+        engines: &[ORIGINAL],
+        source: Source::Page("https://www.moddb.com/mods/precipitation"),
+    },
+    PatchDef {
+        id: "more-triggers",
+        name: "More Triggers",
+        kind: "modding tool",
+        blurb: "Extra trigger actors for mappers.",
+        engines: &[ORIGINAL],
+        source: Source::Page("http://www.offtopicproductions.com/forum/download/file.php?id=810"),
+    },
     PatchDef {
         id: "deusexemodern",
         name: "Deus Exe Modern",
@@ -201,6 +565,11 @@ mod tests {
                     .all(|e| *e == ORIGINAL || crate::engines::def(e).is_some())
             );
             assert!(PATCHES.iter().skip(i + 1).all(|o| o.id != p.id));
+            assert!(
+                KIND_ORDER.contains(&p.kind),
+                "{} has an unlisted kind",
+                p.id
+            );
             match &p.source {
                 Source::Release { repo, dest, .. } => {
                     assert!(valid_repo(repo));
@@ -213,11 +582,11 @@ mod tests {
                     dest,
                     ..
                 } => {
-                    assert!(page.starts_with("https://") && url.starts_with("https://"));
-                    assert_eq!(sha256.len(), 64);
+                    assert!(page.starts_with("http") && url.starts_with("http"));
+                    assert_eq!(sha256.trim_start_matches("content:").len(), 64);
                     assert!(!dest.contains(".."));
                 }
-                Source::Page(url) => assert!(url.starts_with("https://")),
+                Source::Page(url) => assert!(url.starts_with("http")),
             }
         }
     }
@@ -227,5 +596,64 @@ mod tests {
         let p = &PATCHES[0];
         assert!(compatible(p, ORIGINAL));
         assert!(!compatible(p, "dxengine"));
+    }
+
+    #[test]
+    #[ignore = "downloads every pinned patch (about 250 MB)"]
+    fn live_every_pinned_patch_installs_and_removes() {
+        use deusexe_modkit::patch as store;
+        for p in PATCHES {
+            let Source::Zip {
+                url,
+                sha256,
+                version,
+                folder,
+                dest,
+                ..
+            } = &p.source
+            else {
+                continue;
+            };
+            let root =
+                std::env::temp_dir().join(format!("deusexe-live-{}-{}", p.id, std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let game = root.join("game");
+            std::fs::create_dir_all(game.join("System")).unwrap();
+            let target = game.join(dest);
+            std::fs::create_dir_all(&target).unwrap();
+            let backup = root.join("backup");
+            let m = store::install_url_archive(
+                url,
+                sha256,
+                folder,
+                &target,
+                &backup,
+                version,
+                |_, _| {},
+            )
+            .unwrap_or_else(|e| panic!("{}: {e}", p.id));
+            assert!(!m.created.is_empty(), "{} installed nothing", p.id);
+            println!(
+                "PINNED {} ok: {} files",
+                p.id,
+                m.created.len() + m.replaced.len()
+            );
+            store::uninstall(&target, &backup).unwrap();
+            let left: Vec<_> = walk(&game).into_iter().filter(|f| f.is_file()).collect();
+            assert!(left.is_empty(), "{} left {left:?}", p.id);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                out.extend(walk(&path));
+            }
+            out.push(path);
+        }
+        out
     }
 }

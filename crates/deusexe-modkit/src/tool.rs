@@ -27,6 +27,38 @@ pub fn parse_checksum(text: &str) -> Option<String> {
     (word.len() == 64 && word.bytes().all(|b| b.is_ascii_hexdigit())).then_some(word)
 }
 
+/// A digest of what is inside a zip (every file's name and content hash),
+/// for hosts whose zips are rebuilt on each request so the file's own hash
+/// changes while its contents do not.
+pub fn zip_content_digest(path: &Path) -> Result<String, String> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("not a readable zip: {e}"))?;
+    let mut lines = Vec::new();
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let mut hasher = Sha256::new();
+        std::io::copy(&mut entry, &mut hasher).map_err(|e| e.to_string())?;
+        lines.push(format!("{}\0{}\n", entry.name(), hex(&hasher.finalize())));
+    }
+    lines.sort();
+    let mut hasher = Sha256::new();
+    for line in &lines {
+        hasher.update(line.as_bytes());
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+/// Checks `file` against a pin: a plain sha256, or `content:<digest>` for a zip.
+pub fn matches_pin(file: &Path, pin: &str) -> Result<bool, String> {
+    match pin.strip_prefix("content:") {
+        Some(digest) => Ok(zip_content_digest(file)?.eq_ignore_ascii_case(digest)),
+        None => Ok(sha256_of(file)?.eq_ignore_ascii_case(pin)),
+    }
+}
+
 pub fn sha256_of(path: &Path) -> Result<String, String> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();

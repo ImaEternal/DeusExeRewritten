@@ -81,9 +81,10 @@ pub fn install_release(
     result
 }
 
-/// Installs the `prefix/` folder of a fixed zip at `url`, which must match
-/// `sha256`, for patches that are not on GitHub releases.
-pub fn install_url_zip(
+/// Installs the `prefix/` folder of a fixed archive (zip or 7z) at `url`,
+/// which must match `sha256`, for patches that are not on GitHub releases.
+/// The checksum is what makes plain http acceptable.
+pub fn install_url_archive(
     url: &str,
     sha256: &str,
     prefix: &str,
@@ -92,17 +93,37 @@ pub fn install_url_zip(
     tag: &str,
     progress: impl FnMut(u64, u64),
 ) -> Result<Manifest, String> {
-    if !url.starts_with("https://") {
-        return Err("the download is not https; refusing it".into());
+    if sha256.trim_start_matches("content:").len() != 64 {
+        return Err("a download without a known checksum is refused".into());
     }
-    let file = std::env::temp_dir().join(format!("deusexe-patch-{}.zip", std::process::id()));
+    let seven = url
+        .split(['?', '#'])
+        .next()
+        .is_some_and(|u| u.to_ascii_lowercase().ends_with(".7z"));
+    let file = std::env::temp_dir().join(format!(
+        "deusexe-patch-{}.{}",
+        std::process::id(),
+        if seven { "7z" } else { "zip" }
+    ));
+    let unpacked = std::env::temp_dir().join(format!("deusexe-patch-{}-files", std::process::id()));
     let result = crate::download::download_with_progress(url, &file, progress).and_then(|_| {
-        if crate::tool::sha256_of(&file)? != sha256 {
+        if !crate::tool::matches_pin(&file, sha256)? {
             return Err("the download does not match its known checksum; refusing it".into());
         }
-        install_zip_from(&file, prefix, dest, backup, tag)
+        if seven {
+            crate::download::extract_archive(&file, &unpacked)?;
+            let src = if prefix.is_empty() {
+                unpacked.clone()
+            } else {
+                unpacked.join(prefix)
+            };
+            install_dir(&src, dest, backup, tag)
+        } else {
+            install_zip_from(&file, prefix, dest, backup, tag)
+        }
     });
     let _ = fs::remove_file(&file);
+    let _ = fs::remove_dir_all(&unpacked);
     result
 }
 
@@ -407,7 +428,7 @@ mod tests {
         let root = scratch("kentie");
         let game = root.join("System");
         fs::create_dir_all(&game).unwrap();
-        let m = install_url_zip(
+        let m = install_url_archive(
             "https://kentie.net/article/d3d10drv/files/d3d10drv-v29.zip",
             "1bd1973a477dcb4f07b07823503e083b7f519964ddeed940f9988a1334615f56",
             "DeusEx",
@@ -423,7 +444,7 @@ mod tests {
         assert!(m.created.len() >= 15);
         uninstall(&game, &root.join("backup")).unwrap();
         assert!(!game.join("d3d10drv.dll").exists());
-        let bad = install_url_zip(
+        let bad = install_url_archive(
             "https://kentie.net/article/d3d10drv/files/d3d10drv-v29.zip",
             &"0".repeat(64),
             "DeusEx",
