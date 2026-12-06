@@ -457,7 +457,12 @@ pub fn install_archive(
 
     std::fs::create_dir_all(game_root).map_err(|e| e.to_string())?;
     if std::fs::rename(&content, &target).is_err() {
-        copy_dir(&content, &target)?;
+        // Cross-device move: a half-copied folder would show up as a broken
+        // "installed" mod and block a retry, so undo it on failure.
+        if let Err(error) = copy_dir(&content, &target) {
+            let _ = std::fs::remove_dir_all(&target);
+            return Err(error);
+        }
     }
     Ok(target)
 }
@@ -623,6 +628,21 @@ fn extract_inno(installer: &Path, dest: &Path) -> Result<(), String> {
 }
 
 fn extract_nsis(installer: &Path, dest: &Path) -> Result<(), String> {
+    // The NSIS parser needs the whole installer in memory. For big installers
+    // try 7-Zip first (it streams from disk) and keep the parser as fallback.
+    const NSIS_IN_MEMORY_LIMIT: u64 = 512 * 1024 * 1024;
+    let size = std::fs::metadata(installer)
+        .map_err(|e| e.to_string())?
+        .len();
+    if size > NSIS_IN_MEMORY_LIMIT {
+        // Accept 7-Zip's result only if it produced a usable mod layout;
+        // otherwise wipe its partial output so the parser starts clean.
+        if extract_with_7z(installer, dest).is_ok() && find_content_root(dest).is_ok() {
+            return Ok(());
+        }
+        let _ = std::fs::remove_dir_all(dest);
+        std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    }
     let data = std::fs::read(installer).map_err(|e| format!("cannot read installer: {e}"))?;
     const NSIS_BUDGET: usize = 8 * 1024 * 1024 * 1024;
     let archive = nsis::NsisInstaller::builder(&data)

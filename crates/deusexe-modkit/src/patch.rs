@@ -1,0 +1,263 @@
+//! Installs a patch archive into a game folder in a way that can be undone:
+//! every file it replaces is copied aside first, and a manifest records what
+//! was added and what was replaced.
+
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+const MAX_FILES: usize = 20_000;
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Manifest {
+    pub tag: String,
+    /// Files the patch added (removed on uninstall).
+    pub created: Vec<String>,
+    /// Files the patch replaced (restored on uninstall).
+    pub replaced: Vec<String>,
+}
+
+fn manifest_path(backup: &Path) -> PathBuf {
+    backup.join("manifest.txt")
+}
+
+impl Manifest {
+    fn write(&self, backup: &Path) -> Result<(), String> {
+        let mut text = format!("tag {}\n", self.tag);
+        for path in &self.created {
+            text.push_str(&format!("C {path}\n"));
+        }
+        for path in &self.replaced {
+            text.push_str(&format!("R {path}\n"));
+        }
+        fs::write(manifest_path(backup), text).map_err(|e| format!("cannot record the patch: {e}"))
+    }
+
+    pub fn read(backup: &Path) -> Option<Manifest> {
+        let text = fs::read_to_string(manifest_path(backup)).ok()?;
+        let mut manifest = Manifest::default();
+        for line in text.lines() {
+            if let Some(tag) = line.strip_prefix("tag ") {
+                manifest.tag = tag.to_owned();
+            } else if let Some(path) = line.strip_prefix("C ") {
+                manifest.created.push(path.to_owned());
+            } else if let Some(path) = line.strip_prefix("R ") {
+                manifest.replaced.push(path.to_owned());
+            }
+        }
+        Some(manifest)
+    }
+}
+
+/// Downloads the newest release asset `asset_ok` accepts and installs it.
+pub fn install_release(
+    repo: &str,
+    allow_prerelease: bool,
+    asset_ok: &dyn Fn(&str) -> bool,
+    dest: &Path,
+    backup: &Path,
+    progress: impl FnMut(u64, u64),
+) -> Result<Manifest, String> {
+    let (release, asset) = crate::github::latest_with_asset(repo, allow_prerelease, asset_ok)?;
+    if !crate::github::trusted_url(&asset.url) {
+        return Err("the download is not hosted on GitHub; refusing it".into());
+    }
+    if !asset.name.to_ascii_lowercase().ends_with(".zip") {
+        return Err("this patch is not a zip; install it by hand".into());
+    }
+    let file = std::env::temp_dir().join(format!("deusexe-patch-{}.zip", std::process::id()));
+    let result =
+        crate::download::download_with_progress(&asset.url, &file, progress).and_then(|_| {
+            let size = fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+            if asset.size != 0 && size != asset.size {
+                return Err(format!(
+                    "download is incomplete ({size} of {} bytes)",
+                    asset.size
+                ));
+            }
+            install_zip(&file, dest, backup, &release.tag)
+        });
+    let _ = fs::remove_file(&file);
+    result
+}
+
+/// Unpacks `archive` (a zip) into `dest`. Replaced files go to `backup/files`.
+/// On any failure everything already written is rolled back.
+pub fn install_zip(
+    archive: &Path,
+    dest: &Path,
+    backup: &Path,
+    tag: &str,
+) -> Result<Manifest, String> {
+    let mut zip = zip::ZipArchive::new(
+        File::open(archive).map_err(|e| format!("cannot open the patch: {e}"))?,
+    )
+    .map_err(|e| format!("the patch is not a valid zip: {e}"))?;
+    if zip.len() > MAX_FILES {
+        return Err("the patch holds too many files".into());
+    }
+    fs::create_dir_all(backup.join("files")).map_err(|e| e.to_string())?;
+    let mut manifest = Manifest {
+        tag: tag.to_owned(),
+        ..Manifest::default()
+    };
+    let result = (|| -> Result<(), String> {
+        let mut total = 0u64;
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
+            if entry.is_dir() {
+                continue;
+            }
+            let Some(relative) = entry.enclosed_name() else {
+                return Err(format!("unsafe path in the patch: {}", entry.name()));
+            };
+            total += entry.size();
+            if total > MAX_BYTES {
+                return Err("the patch is larger than 2 GiB unpacked".into());
+            }
+            let target = dest.join(&relative);
+            let key = relative.to_string_lossy().replace('\\', "/");
+            if target.is_file() {
+                let saved = backup.join("files").join(&relative);
+                if !saved.exists() {
+                    fs::create_dir_all(saved.parent().unwrap_or(backup))
+                        .map_err(|e| e.to_string())?;
+                    fs::copy(&target, &saved).map_err(|e| format!("cannot back up {key}: {e}"))?;
+                }
+                manifest.replaced.push(key);
+            } else if target.exists() {
+                return Err(format!("{key} is a folder in the game"));
+            } else {
+                manifest.created.push(key);
+            }
+            fs::create_dir_all(target.parent().unwrap_or(dest)).map_err(|e| e.to_string())?;
+            let mut out = File::create(&target)
+                .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+            std::io::copy(&mut entry.by_ref().take(MAX_BYTES), &mut out)
+                .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+        }
+        manifest.write(backup)
+    })();
+    match result {
+        Ok(()) => Ok(manifest),
+        Err(error) => {
+            let _ = restore(dest, backup, &manifest);
+            let _ = fs::remove_dir_all(backup);
+            Err(error)
+        }
+    }
+}
+
+fn restore(dest: &Path, backup: &Path, manifest: &Manifest) -> Result<(), String> {
+    let mut failed = Vec::new();
+    for path in &manifest.replaced {
+        let saved = backup.join("files").join(path);
+        let target = dest.join(path);
+        if saved.is_file() && fs::copy(&saved, &target).is_err() {
+            failed.push(path.clone());
+        }
+    }
+    for path in &manifest.created {
+        let target = dest.join(path);
+        let _ = fs::remove_file(&target);
+        // Tidy folders the patch made, never the game's own.
+        let mut parent = target.parent();
+        while let Some(dir) = parent {
+            if dir == dest || fs::remove_dir(dir).is_err() {
+                break;
+            }
+            parent = dir.parent();
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("could not restore: {}", failed.join(", ")))
+    }
+}
+
+/// Puts the game folder back as it was before the patch.
+pub fn uninstall(dest: &Path, backup: &Path) -> Result<(), String> {
+    let manifest = Manifest::read(backup).ok_or("no record of this patch to undo")?;
+    restore(dest, backup, &manifest)?;
+    fs::remove_dir_all(backup).map_err(|e| format!("patch removed, but its backup stayed: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_zip(path: &Path, files: &[(&str, &[u8])]) {
+        let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("deusexe-patch-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn install_then_uninstall_restores_the_original_files() {
+        let root = scratch("roundtrip");
+        let game = root.join("System");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("DeusEx.exe"), b"original").unwrap();
+        let zip = root.join("p.zip");
+        make_zip(
+            &zip,
+            &[
+                ("DeusEx.exe", b"patched"),
+                ("New.u", b"added"),
+                ("sub/x.dll", b"dll"),
+            ],
+        );
+        let backup = root.join("backup");
+        let manifest = install_zip(&zip, &game, &backup, "v1").unwrap();
+        assert_eq!(fs::read(game.join("DeusEx.exe")).unwrap(), b"patched");
+        assert_eq!(manifest.replaced, ["DeusEx.exe"]);
+        assert_eq!(manifest.created.len(), 2);
+        uninstall(&game, &backup).unwrap();
+        assert_eq!(fs::read(game.join("DeusEx.exe")).unwrap(), b"original");
+        assert!(!game.join("New.u").exists() && !game.join("sub").exists());
+        assert!(!backup.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_traversal_path_rolls_everything_back() {
+        let root = scratch("traversal");
+        let game = root.join("System");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("a.u"), b"keep").unwrap();
+        let zip = root.join("p.zip");
+        make_zip(&zip, &[("a.u", b"changed"), ("../evil.dll", b"x")]);
+        let error = install_zip(&zip, &game, &root.join("backup"), "v1").unwrap_err();
+        assert!(error.contains("unsafe path"));
+        assert_eq!(fs::read(game.join("a.u")).unwrap(), b"keep");
+        assert!(!root.join("evil.dll").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn manifest_survives_a_round_trip() {
+        let dir = scratch("manifest");
+        let m = Manifest {
+            tag: "v2".into(),
+            created: vec!["a".into()],
+            replaced: vec!["b".into()],
+        };
+        m.write(&dir).unwrap();
+        assert_eq!(Manifest::read(&dir), Some(m));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SaveProfile {
     pub path: PathBuf,
     pub modified: u64,
@@ -15,8 +15,52 @@ pub struct SaveProfile {
     pub description: Option<String>,
     pub map_name: Option<String>,
     pub mesh: Option<String>,
-    pub stats: Vec<(String, String)>,
     pub female: bool,
+    pub details: crate::dxsave::Details,
+}
+
+/// One slot folder in the save directory, as the saves list shows it.
+#[derive(Clone, Debug)]
+pub struct Slot {
+    pub dir: PathBuf,
+    pub name: String,
+    pub modified: u64,
+    pub description: Option<String>,
+    pub location: Option<String>,
+}
+
+/// Slot folders (`Save0001`, `Current`, ...) under `save_dir`, newest first.
+/// Each is described from its small `SaveInfo.dxs` where there is one.
+pub fn slots(save_dir: &Path) -> Vec<Slot> {
+    let Ok(entries) = std::fs::read_dir(save_dir) else {
+        return Vec::new();
+    };
+    let mut slots: Vec<Slot> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|entry| {
+            let dir = entry.path();
+            let mut files = Vec::new();
+            collect_saves(&dir, &mut files);
+            let modified = files.iter().map(|(m, _)| *m).max()?;
+            let info = files.iter().find(|(_, p)| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("SaveInfo.dxs"))
+            });
+            let parsed = info
+                .and_then(|(_, p)| std::fs::read(p).ok())
+                .and_then(|bytes| crate::dxsave::parse(&bytes));
+            Some(Slot {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                description: parsed.as_ref().and_then(|p| p.description.clone()),
+                location: parsed.and_then(|p| p.details.location),
+                dir,
+                modified,
+            })
+        })
+        .collect();
+    slots.sort_by_key(|s| std::cmp::Reverse(s.modified));
+    slots
 }
 
 pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
@@ -36,6 +80,7 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
     let mut best: Option<(u64, PathBuf, crate::dxsave::ParsedSave)> = None;
     let mut description = None;
     let mut map_name = None;
+    let mut info = crate::dxsave::Details::default();
     for (modified, path) in saves.iter().take(16) {
         let Ok(bytes) = std::fs::read(path) else {
             continue;
@@ -43,6 +88,7 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         let Some(parsed) = crate::dxsave::parse(&bytes) else {
             continue;
         };
+        info.fill_missing(&parsed.details);
         if description.is_none() {
             description = parsed.description.clone();
         }
@@ -61,27 +107,29 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
     }
     if let Some((modified, path, parsed)) = best {
         let character = parsed.character.clone().or_else(|| description.clone());
+        let mut details = parsed.details;
+        details.fill_missing(&info);
         return Some(SaveProfile {
+            details,
             path,
             modified,
             character,
             description,
             map_name,
             mesh: parsed.mesh,
-            stats: parsed.stats,
             female: parsed.female,
         });
     }
     if let Some(description) = description {
         let (modified, path) = saves.first()?.clone();
         return Some(SaveProfile {
+            details: info,
             path,
             modified,
             character: Some(description),
             description: None,
             map_name: None,
             mesh: None,
-            stats: Vec::new(),
             female: false,
         });
     }
@@ -89,7 +137,6 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
     let (modified, path) = saves.into_iter().next()?;
     let bytes = std::fs::read(&path).ok()?;
     let mut character = None;
-    let mut stats: Vec<(String, String)> = Vec::new();
     let all_text: Vec<String> = printable_strings(&bytes);
     let female = all_text.iter().any(|text| {
         let lower = text.to_ascii_lowercase();
@@ -113,28 +160,24 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
                 }
             }
         }
-        for (key, value) in properties(&text) {
+        for (key, value) in properties(text) {
             if key.eq_ignore_ascii_case("PlayerName")
                 || key.eq_ignore_ascii_case("CharacterName")
                 || key.eq_ignore_ascii_case("PawnName")
             {
                 character.get_or_insert(value);
-                continue;
-            }
-            if stats.len() < 12 && !stats.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
-                stats.push((key, value));
             }
         }
     }
 
     Some(SaveProfile {
+        details: info,
         path,
         modified,
         character,
         description: None,
         map_name: None,
         mesh: None,
-        stats,
         female,
     })
 }
@@ -202,13 +245,13 @@ pub fn from_file(path: &Path) -> Option<SaveProfile> {
     if let Some(parsed) = crate::dxsave::parse(&bytes) {
         let character = parsed.character.clone().or(parsed.description.clone());
         return Some(SaveProfile {
+            details: parsed.details,
             path: path.to_path_buf(),
             modified,
             character,
             description: parsed.description,
             map_name: parsed.map_name,
             mesh: parsed.mesh,
-            stats: parsed.stats,
             female: parsed.female,
         });
     }
@@ -313,5 +356,31 @@ mod tests {
         let strings = printable_strings(&bytes);
         assert!(strings.iter().any(|s| s.contains("PlayerName=Anna")));
         assert!(strings.iter().any(|s| s.contains("Health=100")));
+    }
+}
+
+#[cfg(test)]
+mod real_save_tests {
+    use super::*;
+
+    /// Set `DEUSEXE_TEST_SAVE_DIR` to a folder holding real saves to run this.
+    #[test]
+    fn reads_augmentations_skills_and_info_from_a_real_save() {
+        let Some(dir) = std::env::var_os("DEUSEXE_TEST_SAVE_DIR") else {
+            return;
+        };
+        let profile = latest(Path::new(&dir)).expect("a readable save");
+        let details = &profile.details;
+        assert!(
+            details
+                .augs
+                .iter()
+                .any(|a| a.class == "AugIFF" && a.installed)
+        );
+        assert!(details.augs.len() >= 18, "{:?}", details.augs.len());
+        assert!(details.skills.len() >= 11);
+        assert!(details.saved_at.is_some());
+        assert!(details.location.is_some());
+        println!("{details:#?}");
     }
 }

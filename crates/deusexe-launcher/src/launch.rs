@@ -1,0 +1,127 @@
+use crate::*;
+
+/// What the original launcher's Safe Mode passes: no audio, the software
+/// renderer, default resolution, and no CPU extensions or joystick.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) const SAFE_FLAGS: [&str; 9] = [
+    "-nosound",
+    "-no3dsound",
+    "-nohard",
+    "-noddraw",
+    "-defaultres",
+    "-nommx",
+    "-nokni",
+    "-nok6",
+    "-nojoy",
+];
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn extra_flags(safe: bool) -> &'static [&'static str] {
+    if safe { &SAFE_FLAGS } else { &[] }
+}
+
+impl App {
+    pub(crate) fn launch_game(&mut self, safe: bool) {
+        let Some(install) = &self.install else {
+            self.error = Some("No Deus Ex install found. Set DEUSEX_DIR.".into());
+            return;
+        };
+        let steam = platform::steam_executable();
+        let engine = self
+            .engine_states
+            .get(&self.active_engine)
+            .and_then(|state| state.as_ref())
+            .zip(engines::def(&self.active_engine));
+        let plan = plan_launch(
+            install,
+            &self.settings.active_mod,
+            safe,
+            steam.as_deref(),
+            platform::is_steam_install(install),
+            engine.map(|(state, def)| (def, state.exe.as_path())),
+        );
+        #[cfg(windows)]
+        match std::process::Command::new(&plan.program)
+            .args(&plan.args)
+            .envs(plan.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&plan.cwd)
+            .spawn()
+        {
+            Ok(child) => {
+                watch_exit(child, self.config_path.clone());
+                self.error = None;
+                self.notice = Some(if safe {
+                    "Game started in safe mode.".into()
+                } else {
+                    "Game started.".into()
+                });
+            }
+            Err(error) => {
+                self.notice = None;
+                self.error = Some(format!(
+                    "Could not launch {}: {error}",
+                    plan.program.display()
+                ));
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = plan;
+            self.error = Some("Launching the game is Windows-only.".into());
+        }
+    }
+
+    pub(crate) fn open_folder(&mut self, path: &Path) {
+        #[cfg(windows)]
+        let result = std::process::Command::new("explorer").arg(path).spawn();
+        #[cfg(target_os = "macos")]
+        let result = std::process::Command::new("open").arg(path).spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let result = std::process::Command::new("xdg-open").arg(path).spawn();
+        match result {
+            Ok(_) => self.notice = Some(format!("Opened {}.", path.display())),
+            Err(error) => self.error = Some(format!("Could not open folder: {error}")),
+        }
+    }
+}
+
+pub(crate) fn open_file(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    let result = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &path.display().to_string()])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(path).spawn();
+    result
+        .map(|_| ())
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))
+}
+
+/// Mods such as TNM and Revision ship their own `Launch.exe`; it sets up
+/// state that a bare `-gamename` launch does not.
+pub(crate) fn mod_launcher(game_root: &Path, active_mod: &str) -> Option<PathBuf> {
+    if active_mod.is_empty() {
+        return None;
+    }
+    let launch = game_root.join(active_mod).join("Launch.exe");
+    launch.is_file().then_some(launch)
+}
+
+#[cfg(test)]
+mod launcher_tests {
+    use super::*;
+
+    #[test]
+    fn finds_a_mod_launcher_only_when_two_components_exist() {
+        let dir = std::env::temp_dir().join(format!("deusexe-launch-test-{}", std::process::id()));
+        let mod_dir = dir.join("TNM");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        assert_eq!(mod_launcher(&dir, ""), None);
+        assert_eq!(mod_launcher(&dir, "TNM"), None);
+        std::fs::write(mod_dir.join("Launch.exe"), b"").unwrap();
+        assert_eq!(mod_launcher(&dir, "TNM"), Some(mod_dir.join("Launch.exe")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

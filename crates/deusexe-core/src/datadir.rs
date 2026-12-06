@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn redirects_config_when_the_data_copy_exists() {
-        let (_game, documents, mapping) = fixture("redirect");
+        let (_game, documents, mapping) = fixture("config");
         assert_eq!(
             mapping.resolve(Path::new("User.ini"), Access::Read),
             Some(documents.join("System/User.ini"))
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn writes_always_redirect() {
-        let (_game, documents, mapping) = fixture("redirect");
+        let (_game, documents, mapping) = fixture("writes");
         assert_eq!(
             mapping.resolve(Path::new("Save/1.sav"), Access::Write),
             Some(documents.join("System/Save/1.sav"))
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn already_redirected_paths_are_not_mapped_twice() {
-        let (_game, documents, mapping) = fixture("redirect");
+        let (_game, documents, mapping) = fixture("twice");
         let requested = documents.join("System/User.ini");
         assert_eq!(mapping.resolve(&requested, Access::Write), None);
     }

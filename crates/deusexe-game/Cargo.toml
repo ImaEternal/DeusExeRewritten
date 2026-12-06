@@ -2,6 +2,10 @@
 name = "deusexe-game"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Deus Exe rewrite: replacement DeusEx.exe entry point"
 
 [[bin]]
@@ -9,10 +13,10 @@ name = "deusexe"
 path = "src/main.rs"
 
 [dependencies]
-deusexe-core = { path = "../deusexe-core" }
-deusexe-plugin = { path = "../deusexe-plugin" }
 
 [target.'cfg(windows)'.dependencies]
+deusexe-core = { path = "../deusexe-core" }
+deusexe-plugin = { path = "../deusexe-plugin" }
 deusexe-win = { path = "../deusexe-win" }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

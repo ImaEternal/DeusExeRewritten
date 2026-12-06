@@ -46,12 +46,11 @@ impl Options {
         if !self.local_data && local_data.is_some_and(|v| !v.is_empty()) {
             self.local_data = true;
         }
-        if self.game_name.is_empty() {
-            if let Some(name) = game_name {
-                if let Some(name) = name.to_str() {
-                    self.game_name = sanitize_game_name(name);
-                }
-            }
+        if self.game_name.is_empty()
+            && let Some(name) = game_name
+            && let Some(name) = name.to_str()
+        {
+            self.game_name = sanitize_game_name(name);
         }
     }
 }

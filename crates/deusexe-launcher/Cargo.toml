@@ -2,11 +2,19 @@
 name = "deusexe-launcher"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Deus Exe rewrite: native launcher"
 
 [[bin]]
 name = "deusexe-launcher"
 path = "src/main.rs"
+
+[features]
+# Env-driven screenshot and demo switches for UI checks; off in releases.
+devtools = []
 
 [dependencies]
 deusexe-core = { path = "../deusexe-core" }
@@ -15,11 +23,16 @@ deusexe-platform = { path = "../deusexe-platform" }
 dirs = "6"
 egui = "0.31"
 eframe = { version = "0.31", default-features = false, features = ["glow", "x11", "wayland"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Native "Browse" dialogs: Win32 on Windows, the desktop portal elsewhere.
+[target.'cfg(not(windows))'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+
 [target.'cfg(windows)'.dependencies]
+rfd = { version = "0.15", default-features = false }
 deusexe-win = { path = "../deusexe-win" }
 
 [build-dependencies]

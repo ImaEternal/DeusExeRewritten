@@ -29,10 +29,10 @@ pub fn discover(system_dir: &Path) -> Vec<Renderer> {
         };
         let text = String::from_utf8_lossy(&bytes);
         for line in text.lines() {
-            if line.contains("MetaClass=Engine.RenderDevice") {
-                if let Some(class) = between(line, "Name=", ',') {
-                    classes.entry(class.to_owned()).or_default();
-                }
+            if line.contains("MetaClass=Engine.RenderDevice")
+                && let Some(class) = between(line, "Name=", ',')
+            {
+                classes.entry(class.to_owned()).or_default();
             }
             if line.contains("Preferences=") && line.contains("Class=") {
                 let Some(class) = between(line, "Class=", ',') else {
@@ -41,10 +41,10 @@ pub fn discover(system_dir: &Path) -> Vec<Renderer> {
                 let Some(caption) = quoted(line, "Caption=") else {
                     continue;
                 };
-                if let Some(current) = classes.get_mut(class) {
-                    if current.is_empty() {
-                        *current = caption.to_owned();
-                    }
+                if let Some(current) = classes.get_mut(class)
+                    && current.is_empty()
+                {
+                    *current = caption.to_owned();
                 }
             }
         }
@@ -64,7 +64,7 @@ pub fn discover(system_dir: &Path) -> Vec<Renderer> {
             class,
         })
         .collect();
-    renderers.sort_by(|a, b| a.caption.to_lowercase().cmp(&b.caption.to_lowercase()));
+    renderers.sort_by_key(|a| a.caption.to_lowercase());
     renderers
 }
 

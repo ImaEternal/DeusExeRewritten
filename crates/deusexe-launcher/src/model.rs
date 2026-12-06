@@ -69,7 +69,7 @@ impl Mesh {
                     uv: part.uvs.get(i).copied().unwrap_or([0.0, 0.0]),
                 });
             }
-            for chunk in part.indices.chunks_exact(3) {
+            for chunk in part.indices.as_chunks::<3>().0 {
                 let triangle = [chunk[0] + base, chunk[1] + base, chunk[2] + base];
                 if triangle.iter().all(|i| (*i as usize) < vertices.len()) {
                     triangles.push(triangle);
@@ -125,6 +125,36 @@ impl Mesh {
 
     pub fn render(&self, angle: f32, width: usize, height: usize) -> ColorImage {
         self.render_internal(angle, width, height, true)
+    }
+
+    /// Screen position and pixel radius of the DX logo's centre ball at
+    /// `angle`. The ball (a sphere about 18 units across, centred at
+    /// (0, 0, -75) in the asset) was located by voting on vertex normals.
+    pub fn logo_ball(&self, angle: f32, width: usize, height: usize) -> Option<(f32, f32, f32)> {
+        const BALL: [f32; 3] = [0.0, 0.0, -75.0];
+        const RADIUS: f32 = 18.0;
+        let (sin_y, cos_y) = angle.sin_cos();
+        let p = [
+            (BALL[0] - self.center[0]) * self.scale,
+            (BALL[1] - self.center[1]) * self.scale,
+            (BALL[2] - self.center[2]) * self.scale,
+        ];
+        let p = [p[0], p[2], -p[1]];
+        let p = [
+            p[0] * cos_y + p[2] * sin_y,
+            p[1],
+            -p[0] * sin_y + p[2] * cos_y,
+        ];
+        let z = p[2] + 7.5;
+        if z <= 0.1 {
+            return None;
+        }
+        let focal = height as f32 * 0.95;
+        Some((
+            width as f32 * 0.5 + p[0] * focal / z,
+            height as f32 * 0.46 - p[1] * focal / z,
+            RADIUS * self.scale * focal / z,
+        ))
     }
 
     pub fn render_chrome(&self, angle: f32, width: usize, height: usize) -> ColorImage {
@@ -398,17 +428,6 @@ mod tests {
         let mesh = Mesh::from_json(include_str!("../assets/dxlogo/geometry.json"));
         let image = mesh.render(0.0, 460, 230);
         let visible = image.pixels.iter().filter(|p| p.a() > 0).count();
-        let mut rgba = Vec::with_capacity(460 * 230 * 4);
-        for pixel in &image.pixels {
-            rgba.extend_from_slice(&[pixel.r(), pixel.g(), pixel.b(), 255]);
-        }
-        let _ = image::save_buffer(
-            "/tmp/opencode/logo-render.png",
-            &rgba,
-            460,
-            230,
-            image::ColorType::Rgba8,
-        );
         println!("visible pixels: {visible}");
         assert!(visible > 5000, "logo should cover a meaningful area");
     }
@@ -426,12 +445,6 @@ mod player_tests {
         );
         let image = mesh.render(std::f32::consts::PI, 300, 420);
         let visible = image.pixels.iter().filter(|p| p.a() > 0).count();
-        let mut rgba = Vec::with_capacity(300 * 420 * 4);
-        for pixel in &image.pixels {
-            rgba.extend_from_slice(&[pixel.r(), pixel.g(), pixel.b(), 255]);
-        }
-        let path = std::env::temp_dir().join("deusexe-player-render.png");
-        let _ = image::save_buffer(path, &rgba, 300, 420, image::ColorType::Rgba8);
         println!("player visible pixels: {visible}");
         assert!(visible > 5000);
     }
@@ -440,20 +453,6 @@ mod player_tests {
 #[cfg(test)]
 mod render_tests {
     use super::*;
-
-    fn save(image: &ColorImage, path: &str) {
-        let mut rgba = Vec::with_capacity(image.size[0] * image.size[1] * 4);
-        for p in &image.pixels {
-            rgba.extend_from_slice(&[p.r(), p.g(), p.b(), p.a()]);
-        }
-        let _ = image::save_buffer(
-            path,
-            &rgba,
-            image.size[0] as u32,
-            image.size[1] as u32,
-            image::ColorType::Rgba8,
-        );
-    }
 
     #[test]
     fn renders_blue_wireframe() {
@@ -467,7 +466,6 @@ mod render_tests {
             .iter()
             .filter(|p| p.a() > 0 && p.b() > 200)
             .count();
-        save(&image, "/tmp/opencode/wireframe.png");
         println!("wireframe blue pixels: {blue}");
         assert!(blue > 1000);
     }
@@ -476,7 +474,6 @@ mod render_tests {
     fn renders_chrome_logo() {
         let mesh = Mesh::from_json(include_str!("../assets/dxlogo/geometry.json"));
         let image = mesh.render_chrome(0.5, 340, 180);
-        save(&image, "/tmp/opencode/chrome.png");
         assert!(image.pixels.iter().any(|p| p.a() > 0));
     }
 }

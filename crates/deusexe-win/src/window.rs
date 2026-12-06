@@ -89,23 +89,23 @@ pub fn make_borderless(hwnd: isize, mode: BorderlessMode) -> bool {
 /// Mouse-only raw input. `RIDEV_INPUTSINK` keeps events flowing while the game
 /// processes non-client messages; the original re-registers on window recreation.
 pub fn register_raw_mouse(hwnd: isize) -> bool {
-    let mut device = RAWINPUTDEVICE {
+    let device = RAWINPUTDEVICE {
         usUsagePage: 0x01,
         usUsage: 0x02,
         dwFlags: RIDEV_INPUTSINK,
         hwndTarget: hwnd as HWND,
     };
-    unsafe { RegisterRawInputDevices(&mut device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+    unsafe { RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
 }
 
 pub fn unregister_raw_mouse(hwnd: isize) -> bool {
-    let mut device = RAWINPUTDEVICE {
+    let device = RAWINPUTDEVICE {
         usUsagePage: 0x01,
         usUsage: 0x02,
         dwFlags: RIDEV_REMOVE,
         hwndTarget: hwnd as HWND,
     };
-    unsafe { RegisterRawInputDevices(&mut device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+    unsafe { RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
 }
 
 fn client_bounds(hwnd: HWND) -> RECT {

@@ -2,12 +2,16 @@
 name = "deusexe-win"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Deus Exe rewrite: Win32 window, input and process helpers"
 
 [dependencies]
-deusexe-plugin = { path = "../deusexe-plugin" }
 
 [target.'cfg(windows)'.dependencies]
+deusexe-plugin = { path = "../deusexe-plugin" }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

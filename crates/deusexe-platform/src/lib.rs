@@ -123,10 +123,10 @@ pub fn discover(explicit: Option<&Path>) -> Option<Install> {
     if let Some(dir) = explicit {
         return Install::new(dir.to_path_buf(), Source::Explicit);
     }
-    if let Some(dir) = std::env::var_os("DEUSEX_DIR") {
-        if let Some(install) = Install::new(PathBuf::from(dir), Source::Environment) {
-            return Some(install);
-        }
+    if let Some(dir) = std::env::var_os("DEUSEX_DIR")
+        && let Some(install) = Install::new(PathBuf::from(dir), Source::Environment)
+    {
+        return Some(install);
     }
 
     for steam_root in steam_roots() {

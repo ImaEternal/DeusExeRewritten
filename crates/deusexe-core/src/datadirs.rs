@@ -23,7 +23,7 @@ pub fn scan(game_root: &Path) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     let mut visited = BTreeSet::new();
     walk(game_root, game_root, 0, &mut visited, &mut candidates);
-    candidates.sort_by(|a, b| a.dir.to_lowercase().cmp(&b.dir.to_lowercase()));
+    candidates.sort_by_key(|a| a.dir.to_lowercase());
     candidates
 }
 
@@ -55,12 +55,12 @@ fn walk(
         };
         if file_type.is_dir() {
             subdirs.push(entry.path());
-        } else if file_type.is_file() {
-            if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
-                let ext = ext.to_ascii_lowercase();
-                if SUPPORTED_EXTENSIONS.contains(&ext.as_str()) {
-                    extensions.insert(ext);
-                }
+        } else if file_type.is_file()
+            && let Some(ext) = entry.path().extension().and_then(|e| e.to_str())
+        {
+            let ext = ext.to_ascii_lowercase();
+            if SUPPORTED_EXTENSIONS.contains(&ext.as_str()) {
+                extensions.insert(ext);
             }
         }
     }

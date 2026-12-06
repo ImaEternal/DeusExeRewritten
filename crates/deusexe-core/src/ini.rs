@@ -120,12 +120,12 @@ impl Ini {
         }
 
         if let Some(start) = start {
-            for i in start + 1..end {
-                if let Line::Key(k, _) = &self.lines[i] {
-                    if k.eq_ignore_ascii_case(key) {
-                        self.lines[i] = Line::Key(key.to_owned(), value.to_owned());
-                        return;
-                    }
+            for line in &mut self.lines[start + 1..end] {
+                if let Line::Key(k, _) = line
+                    && k.eq_ignore_ascii_case(key)
+                {
+                    *line = Line::Key(key.to_owned(), value.to_owned());
+                    return;
                 }
             }
             let mut insert_at = end;
@@ -198,13 +198,13 @@ impl Ini {
         let mut insert_at = None;
         let mut i = start + 1;
         while i < end {
-            if let Line::Key(k, _) = &self.lines[i] {
-                if k.eq_ignore_ascii_case(key) {
-                    self.lines.remove(i);
-                    end -= 1;
-                    insert_at.get_or_insert(i);
-                    continue;
-                }
+            if let Line::Key(k, _) = &self.lines[i]
+                && k.eq_ignore_ascii_case(key)
+            {
+                self.lines.remove(i);
+                end -= 1;
+                insert_at.get_or_insert(i);
+                continue;
             }
             i += 1;
         }
@@ -279,10 +279,10 @@ fn parse_line(raw: &str) -> Line {
     if trimmed.is_empty() {
         return Line::Blank;
     }
-    if let Some(rest) = trimmed.strip_prefix('[') {
-        if let Some(name) = rest.strip_suffix(']') {
-            return Line::Section(name.trim().to_owned());
-        }
+    if let Some(rest) = trimmed.strip_prefix('[')
+        && let Some(name) = rest.strip_suffix(']')
+    {
+        return Line::Section(name.trim().to_owned());
     }
     if trimmed.starts_with(';') || trimmed.starts_with('#') {
         return Line::Comment(line.to_owned());

@@ -1,1 +1,18 @@
 /target
+# secrets and local data
+.env
+.env.*
+*.pem
+*.key
+launcher.ini
+LastRun.ini
+# retail game data must never be committed
+*.u
+*.utx
+*.uax
+*.umx
+*.unr
+*.dx
+*.dxs
+# scratch
+*.log
