@@ -85,6 +85,15 @@ impl App {
             if file.is_file() {
                 let mut backup = file.as_os_str().to_owned();
                 backup.push(".bak");
+                let backup = std::path::PathBuf::from(backup);
+                // Never overwrite an earlier backup: it may hold the user's real config.
+                let backup = (0..)
+                    .map(|n| match n {
+                        0 => backup.clone(),
+                        n => backup.with_extension(format!("bak{n}")),
+                    })
+                    .find(|p| !p.exists())
+                    .unwrap_or(backup);
                 if std::fs::rename(file, backup).is_ok() {
                     moved += 1;
                 }

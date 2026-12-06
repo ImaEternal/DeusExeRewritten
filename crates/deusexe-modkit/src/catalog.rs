@@ -393,6 +393,10 @@ pub fn by_id(id: &str) -> Option<&'static ModEntry> {
 
 /// Heuristic match between a catalog entry and an installed folder name.
 pub fn installed_name(entry: &ModEntry, installed: &[String]) -> Option<String> {
+    let folder = folder_name(entry).to_lowercase();
+    if let Some(exact) = installed.iter().find(|n| n.to_lowercase() == folder) {
+        return Some(exact.clone());
+    }
     let needle = match entry.id {
         "layd" => "denton",
         "carone" => "carone",

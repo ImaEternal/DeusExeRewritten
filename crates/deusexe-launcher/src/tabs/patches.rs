@@ -110,6 +110,7 @@ impl App {
         };
         match patch_store::uninstall(&self.patch_dest(dest), &self.patch_backup(patch.id)) {
             Ok(()) => {
+                self.refresh_engines();
                 self.notice = Some(format!("{} removed; original files restored.", patch.name))
             }
             Err(error) => self.error = Some(error),

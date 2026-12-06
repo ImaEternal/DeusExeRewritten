@@ -18,6 +18,9 @@ pub(crate) fn scan_engines(
 
 impl App {
     pub(crate) fn refresh_engines(&mut self) {
+        if let Some(install) = &self.install {
+            self.borderless_ok = exe_supports_borderless(&install.executable);
+        }
         self.engine_states = scan_engines(&self.engines_root, self.system_dir().as_deref());
         let usable = self.active_engine == engines::ORIGINAL
             || self

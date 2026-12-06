@@ -64,9 +64,12 @@ impl App {
         };
         // The game's own exe is told not to let Windows scale its window.
         if engine.is_none()
-            && let Err(error) = display_fix::set_dpi_aware(&plan.program, self.dpi_fix)
+            && let Some(install) = &self.install
+            && let Err(error) = display_fix::set_dpi_aware(&install.executable, self.dpi_fix)
         {
-            eprintln!("could not set the display compatibility flag: {error}");
+            self.error = Some(format!(
+                "Could not set the display compatibility flag: {error}"
+            ));
         }
         #[cfg(windows)]
         match std::process::Command::new(&plan.program)
@@ -115,9 +118,7 @@ impl App {
 
 pub(crate) fn open_file(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
-    let result = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &path.display().to_string()])
-        .spawn();
+    let result = std::process::Command::new("explorer").arg(path).spawn();
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg(path).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]

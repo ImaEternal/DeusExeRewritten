@@ -115,8 +115,12 @@ impl App {
                     .clicked();
             });
         });
-        set_launcher_value(&self.config_path, "DgvOutput", &self.dgv_output);
-        set_launcher_value(&self.config_path, "DgvScaling", &self.dgv_scaling);
+        if launcher_value(&self.config_path, "DgvOutput").as_deref() != Some(&self.dgv_output) {
+            set_launcher_value(&self.config_path, "DgvOutput", &self.dgv_output);
+        }
+        if launcher_value(&self.config_path, "DgvScaling").as_deref() != Some(&self.dgv_scaling) {
+            set_launcher_value(&self.config_path, "DgvScaling", &self.dgv_scaling);
+        }
         if install {
             self.install_wrapper();
         }

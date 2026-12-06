@@ -325,7 +325,7 @@ fn parallel_download(
         .unwrap_or(0);
     let final_url = probe.get_url().to_owned();
     drop(probe);
-    if total < 16 * 1024 * 1024 {
+    if !(16 * 1024 * 1024..=MAX_ARCHIVE).contains(&total) {
         return Ok(None);
     }
 
@@ -375,6 +375,9 @@ fn parallel_download(
                 offset += read as u64;
                 done.fetch_add(read as u64, std::sync::atomic::Ordering::Relaxed);
                 let _ = tx.send(read as u64);
+            }
+            if offset != end + 1 {
+                return Err("range download ended early".into());
             }
             Ok(())
         }));
@@ -668,11 +671,18 @@ fn extract_nsis(installer: &Path, dest: &Path) -> Result<(), String> {
     if size > NSIS_IN_MEMORY_LIMIT {
         // Accept 7-Zip's result only if it produced a usable mod layout;
         // otherwise wipe its partial output so the parser starts clean.
-        if extract_with_7z(installer, dest).is_ok() && find_content_root(dest).is_ok() {
+        let attempt = extract_with_7z(installer, dest);
+        if attempt.is_ok() && find_content_root(dest).is_ok() {
             return Ok(());
         }
-        let _ = std::fs::remove_dir_all(dest);
-        std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+        return Err(match attempt {
+            Err(error) => {
+                format!("installer is too large to read in memory and 7-Zip failed: {error}")
+            }
+            Ok(()) => {
+                "installer is too large to read in memory and 7-Zip found no mod in it".into()
+            }
+        });
     }
     let data = std::fs::read(installer).map_err(|e| format!("cannot read installer: {e}"))?;
     const NSIS_BUDGET: usize = 8 * 1024 * 1024 * 1024;
@@ -797,24 +807,6 @@ fn find_installers(dir: &Path) -> Result<Vec<PathBuf>, String> {
     all.extend(find_by_extension(dir, "msi"));
     all.sort();
     Ok(all)
-}
-
-#[allow(dead_code)]
-fn find_installer(dir: &Path) -> Result<Option<PathBuf>, String> {
-    let mut installers: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("msi"))
-        })
-        .collect();
-    installers.sort();
-    Ok((installers.len() == 1).then(|| installers.remove(0)))
 }
 
 fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {

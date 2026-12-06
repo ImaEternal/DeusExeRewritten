@@ -41,7 +41,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            borderless: true,
+            borderless: false,
             borderless_all_monitors: false,
             fullscreen: false,
             res_x: DEFAULT_RES.0,
@@ -69,7 +69,7 @@ impl Settings {
         let d = Settings::default();
         let borderless = system
             .get_bool(PROJECT, "BorderlessFullscreenWindow")
-            .unwrap_or(d.borderless);
+            .unwrap_or(false);
         let fullscreen = if borderless {
             false
         } else {

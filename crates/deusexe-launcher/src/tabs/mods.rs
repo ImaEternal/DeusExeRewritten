@@ -52,7 +52,10 @@ impl App {
             }
             if let Some(name) = use_mod {
                 self.settings.active_mod = name.clone();
-                if let Err(error) = persist(&self.paths, &self.settings, self.borderless_ok) {
+                if let Err(error) = {
+                    self.sync_mode();
+                    persist(&self.paths, &self.settings, self.borderless_ok)
+                } {
                     self.error = Some(format!("Could not save active mod: {error}"));
                 } else {
                     self.notice = Some(if name.is_empty() {

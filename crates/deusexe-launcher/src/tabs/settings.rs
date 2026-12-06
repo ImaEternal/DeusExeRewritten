@@ -146,8 +146,9 @@ impl App {
                     }
                 });
                 if let Some(warning) = display_fix::resolution_warning(
-                    self.mode == Mode::Fullscreen,
-                    self.mode == Mode::Borderless,
+                    self.mode == Mode::Fullscreen
+                        || (self.mode == Mode::Borderless && !self.borderless_ok),
+                    self.mode == Mode::Borderless && self.borderless_ok,
                     self.mode == Mode::Windowed,
                     (self.settings.res_x, self.settings.res_y),
                     desktop,

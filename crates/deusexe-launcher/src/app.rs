@@ -385,9 +385,14 @@ impl App {
         self.default_paths = defaults;
     }
 
-    pub(crate) fn save_settings(&mut self) {
+    /// Copies the picked window mode into the settings that get written.
+    pub(crate) fn sync_mode(&mut self) {
         self.settings.borderless = self.mode == Mode::Borderless;
         self.settings.fullscreen = self.mode == Mode::Fullscreen;
+    }
+
+    pub(crate) fn save_settings(&mut self) {
+        self.sync_mode();
         let replacement = self.borderless_ok;
         if let Some(install) = &self.install
             && let Err(error) = display_fix::set_dpi_aware(&install.executable, self.dpi_fix)
