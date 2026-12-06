@@ -35,7 +35,7 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 - Your choice is remembered. Press Launch and the right engine starts with the right arguments for that engine; nothing to configure by hand. If the selected engine is removed, the launcher falls back to the original automatically.
 
 **Mods and patches**
-- **ModDB catalog** with 33 mods: 26 install in one click and were each downloaded and checked, and the rest link to their page because their installers cannot be unpacked safely by a launcher. Archives can be ZIP, 7z, RAR, Inno Setup, NSIS or WIM, and large files download over parallel connections.
+- **ModDB catalog** with 32 mods: 26 install in one click and were each downloaded and checked, and the rest link to their page because their installers cannot be unpacked safely by a launcher. Archives can be ZIP, 7z, RAR, Inno Setup, NSIS or WIM, and large files download over parallel connections.
 - **Install from your own archive** with a file picker.
 - **Patches** list the engines each one works on, and the launcher blocks the install while an incompatible engine is active. Installed patches back up every file they replace, so removing one restores the original game exactly.
 - **Screenshots** gallery for the pictures the game and engines save, with viewer, delete and open-folder.
