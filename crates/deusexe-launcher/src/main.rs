@@ -1089,11 +1089,17 @@ impl App {
                             }
                             ui.add_space(8.0);
                             ui.label(
-                                RichText::new(if female {
-                                    "Body: DeusExCharacters.GFM_Trench"
-                                } else {
-                                    "Body: DeusExCharacters.GM_Trench"
-                                })
+                                RichText::new(format!(
+                                    "Body: {}",
+                                    profile
+                                        .mesh
+                                        .as_deref()
+                                        .unwrap_or(if female {
+                                            "DeusExCharacters.GFM_Trench"
+                                        } else {
+                                            "DeusExCharacters.GM_Trench"
+                                        })
+                                ))
                                 .color(DIM)
                                 .size(9.0),
                             );
