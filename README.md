@@ -18,17 +18,27 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 
 ## What it does
 
-- **One-click launch** with a beam-up animation, then it runs the game or the engine you picked.
-- **Config that matters**: resolution, display mode, compatibility fixes, audio and timing, in one tab instead of four .ini files.
-- **Safe mode** when the game will not start, and a **recovery panel** that notices an unclean exit, shows how the last run ended and lets you reset the config.
-- **Install check**: tells you which required game files are missing before you waste a launch on them.
-- **Profile**: reads your newest save directly and shows the character, location, difficulty, installed augmentations (on/off, level), skills, and a 3D model that wears the augmentation effects you had active.
-- **Mods**: lists installed mods, picks the active one, installs from a local archive, and leaves the base game alone.
-- **Downloads**: a curated ModDB catalog installed in one click. It handles ZIP, 7z, RAR, Inno Setup, NSIS and WIM packages and refuses archives that try to write outside the game folder.
-- **Engines**: install, update, switch to and cleanly remove alternative engines straight from GitHub releases.
-- **Patches**: fixes and patches, each tied to the engines it works on. A patch cannot be installed while an incompatible engine is active. Installed patches back up every file they replace, so removal restores the original game.
-- **Screenshots**: a gallery of the pictures the game and engines save, with viewer, delete and open-folder.
-- **Light on resources**: about 100 MB of memory and a few percent CPU while the animations run.
+**Play**
+- **One-click launch** with a beam-up animation, then it starts the game, or whichever engine you have selected, with the right arguments.
+- **Safe mode** for when the game will not start, and a **recovery panel** that notices an unclean exit, shows how the last run ended and offers a config reset with `.bak` copies.
+- **Install check** that lists missing required game files before you waste a launch on them.
+- **Config in one place**: resolution, window mode, colour depth, field of view, GUI scale, renderer, audio latency, frame limit and compatibility fixes, instead of four .ini files.
+
+**Your character**
+- **Profile** reads your newest save directly: name, location, map, difficulty, inventory count, every augmentation (installed, on or off, level 1 to 4) and every skill with its training level.
+- **A live 3D model of your character.** It is built from the mesh and skins stored in the save, and it **changes with your augmentations**: whatever you had switched on when you saved shows up on the model as cloak shimmer, energy shield, speed trails, protective shells, regeneration glow and more, with effects for 17 augmentations.
+- **Save slots** with date, description and location.
+
+**Engines, switched for you**
+- Install **DXEngine, DX Rust, Surreal Engine or OpenDE** with one click. The launcher finds the newest Windows release on GitHub, downloads it, checks the size, unpacks it into its own folder and records the version.
+- **Update** replaces an engine without ever leaving it half-installed. **Uninstall** removes only that engine's folder. Your game files are never touched.
+- Your choice is remembered. Press Launch and the right engine starts with the right arguments for that engine; nothing to configure by hand. If the selected engine is removed, the launcher falls back to the original automatically.
+
+**Mods and patches**
+- **ModDB catalog** with 33 mods, installed in one click. Archives can be ZIP, 7z, RAR, Inno Setup, NSIS or WIM, and large files download over parallel connections.
+- **Install from your own archive** with a file picker.
+- **Patches** list the engines each one works on, and the launcher blocks the install while an incompatible engine is active. Installed patches back up every file they replace, so removing one restores the original game exactly.
+- **Screenshots** gallery for the pictures the game and engines save, with viewer, delete and open-folder.
 
 ### Screenshots
 
@@ -44,7 +54,7 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 
 ### Features up close
 
-**Augmentation effects on your character.** The profile reads your save and draws the augmentations you had switched on.
+**The model follows your augmentations.** Each frame is the same character with a different augmentation active in the save. Switch one on in game, save, and the launcher shows it.
 
 <p align="center"><img src="docs/screenshots/augmentations.gif" alt="Augmentation effects: cloak, shield, speed, ballistic, regeneration, vision, combat strength, microfibral muscle" width="420"></p>
 
@@ -59,10 +69,6 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 **Install check.** Missing required game files show up before you launch.
 
 <p align="center"><img src="docs/screenshots/install-check.png" alt="Status lamps: unclean exit, missing 8 files" width="260"></p>
-
-**The logo.** Electricity arcs from the centre ball of the spinning model.
-
-<p align="center"><img src="docs/screenshots/logo.gif" alt="Spinning logo with electricity" width="300"></p>
 
 ## Engines
 
@@ -94,6 +100,24 @@ The alternative engines are young projects. Expect missing features and rough ed
 | [Hanfling OpenGL renderer](https://coding.hanfling.de/launch/) | link |
 
 Every patch here is listed as working on the original engine only. Items marked "link" ship as installers or live on sites that cannot be fetched automatically, so the launcher opens their page.
+
+## Under the hood
+
+**Rust, one codebase, no web view.** The launcher is a native [egui](https://github.com/emilk/egui) app on OpenGL (`eframe`), split into small crates so the install logic, the mod kit and the UI can be tested apart. It ships as a single executable, built with LTO and size optimisation.
+
+**It reads Unreal Engine 1 packages itself.** Saves are `.dxs` files in the version 68 package format. The launcher has its own parser for the header, name, import and export tables, compact indices and tagged properties. It follows the player's `AugmentationSystem` and `SkillSystem` object chains to read what you really have installed. Cyclic chains, truncated files and corrupted data are covered by tests and end in an error, not a crash.
+
+**A software 3D renderer for the character.** A small rasterizer draws the mesh and skins found in the save into a texture, so there is no extra graphics API or asset pipeline. The augmentation effects are applied to the rendered image, tracking the character's silhouette.
+
+**Archive handling that distrusts the archive.** Every extractor rejects paths that would leave the game folder, and mod names are validated. Downloads have a 4 GiB cap and fall back from four parallel range requests to one stream if the server does not allow ranges.
+
+**Engine installs that cannot half-finish.** A new engine is unpacked beside the old one and swapped in last. Download hosts are limited to GitHub, repository names are validated before they touch a URL, and the asset must match the size GitHub reported.
+
+**Reversible patches.** A patch records every file it adds and every file it replaces, and keeps the originals. A failure mid-install rolls the whole thing back.
+
+**Cheap to run.** The UI repaints on demand and the animations are throttled, which keeps memory near 100 MB and CPU in the low single digits while they play. Background work runs one job at a time, so two installs can never write to the game folder together.
+
+**Tested.** Over 100 tests run with `cargo test --workspace`, including the save parser, archive guards, engine and patch install and rollback, launch planning and the screenshot reader. `--print-command` shows exactly what a launch would run without starting anything.
 
 ## Build
 
