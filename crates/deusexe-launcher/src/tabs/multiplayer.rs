@@ -87,12 +87,23 @@ impl App {
             .collect();
         let (system_ini, user_ini) = (self.paths.system_ini.clone(), self.paths.user_ini.clone());
         let (state, mut options) = (self.mp_state_file(), self.mp_options.clone());
-        let exe = self.install.as_ref().map(|i| i.executable.clone());
+        // A Steam copy of DeusEx.exe only runs when Steam starts it ("Failed to
+        // find Steam" otherwise), so its shortcut goes through Steam.
+        let steam = self
+            .install
+            .as_ref()
+            .filter(|i| platform::is_steam_install(i))
+            .and_then(|_| platform::steam_executable());
+        let exe = steam
+            .clone()
+            .or_else(|| self.install.as_ref().map(|i| i.executable.clone()));
         // Deus Exe keeps its settings in the game folder only with -localdata.
-        let args = if self.paths.system_ini.starts_with(&self.game_root) {
-            "-localdata"
-        } else {
-            ""
+        let localdata = self.paths.system_ini.starts_with(&self.game_root);
+        let args = match (steam.is_some(), localdata) {
+            (true, true) => format!("-applaunch {} -localdata", platform::STEAM_APP_ID),
+            (true, false) => format!("-applaunch {}", platform::STEAM_APP_ID),
+            (false, true) => "-localdata".to_owned(),
+            (false, false) => String::new(),
         };
         self.start_job("Setting up multiplayer…", move |tx| {
             let log = |line: String| {
@@ -127,7 +138,7 @@ impl App {
             }
             log(multiplayer::encode(&changes))?;
             let shortcut = match exe {
-                Some(exe) => multiplayer::create_shortcut(&exe, SHORTCUT, args).map_or_else(
+                Some(exe) => multiplayer::create_shortcut(&exe, SHORTCUT, &args).map_or_else(
                     |e| format!(" No shortcut: {e}"),
                     |()| " Desktop shortcut made.".into(),
                 ),
