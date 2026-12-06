@@ -25,13 +25,7 @@ impl App {
             ));
             return;
         }
-        let Source::Release {
-            repo,
-            asset_ok,
-            prerelease,
-            dest,
-        } = patch.source
-        else {
+        let Some(dest) = patch.source.dest() else {
             return;
         };
         let (dest, backup) = (self.patch_dest(dest), self.patch_backup(patch.id));
@@ -39,6 +33,48 @@ impl App {
             self.error = Some(format!("{} is already installed.", patch.name));
             return;
         }
+        let (repo, asset_ok, prerelease) = match patch.source {
+            Source::Release {
+                repo,
+                asset_ok,
+                prerelease,
+                ..
+            } => (repo, asset_ok, prerelease),
+            Source::Zip {
+                url,
+                sha256,
+                version,
+                folder,
+                ..
+            } => {
+                self.start_job(format!("Installing {}…", patch.name), move |tx| {
+                    let tx = tx.clone();
+                    patch_store::install_url_zip(
+                        url,
+                        sha256,
+                        folder,
+                        &dest,
+                        &backup,
+                        version,
+                        move |read, total| {
+                            if total > 0 {
+                                let _ = tx.send(JobMsg::Progress(read as f32 / total as f32));
+                            }
+                        },
+                    )
+                    .map(|m| {
+                        format!(
+                            "{} {} installed ({} files).",
+                            patch.name,
+                            m.tag,
+                            m.created.len() + m.replaced.len()
+                        )
+                    })
+                });
+                return;
+            }
+            Source::Page(_) => return,
+        };
         self.start_job(format!("Installing {}…", patch.name), move |tx| {
             let tx = tx.clone();
             let mut last = u32::MAX;
@@ -69,7 +105,7 @@ impl App {
     }
 
     fn remove_patch(&mut self, patch: &'static PatchDef) {
-        let Source::Release { dest, .. } = patch.source else {
+        let Some(dest) = patch.source.dest() else {
             return;
         };
         match patch_store::uninstall(&self.patch_dest(dest), &self.patch_backup(patch.id)) {
@@ -95,8 +131,8 @@ impl App {
             );
             for patch in PATCHES {
                 let ok = patches::compatible(patch, &self.active_engine);
-                let has_backup = matches!(patch.source, Source::Release { .. })
-                    && self.patch_backup(patch.id).exists();
+                let has_backup =
+                    patch.source.dest().is_some() && self.patch_backup(patch.id).exists();
                 ui.add_space(4.0);
                 egui::Frame::new()
                     .fill(PANEL_2)
@@ -119,7 +155,7 @@ impl App {
                                         format!("https://github.com/{repo}"),
                                     );
                                 }
-                                Source::Page(url) => {
+                                Source::Page(url) | Source::Zip { page: url, .. } => {
                                     ui.hyperlink_to(RichText::new("LINK").font(mono(10.0)), *url);
                                 }
                             }
@@ -141,12 +177,12 @@ impl App {
                         );
                         ui.add_space(4.0);
                         ui.horizontal(|ui| match &patch.source {
-                            Source::Release { .. } if has_backup => {
+                            Source::Release { .. } | Source::Zip { .. } if has_backup => {
                                 if ui.add_enabled(!busy, egui::Button::new("REMOVE")).clicked() {
                                     remove = Some(patch);
                                 }
                             }
-                            Source::Release { .. } => {
+                            Source::Release { .. } | Source::Zip { .. } => {
                                 if ui
                                     .add_enabled(ok && !busy, egui::Button::new("INSTALL"))
                                     .clicked()

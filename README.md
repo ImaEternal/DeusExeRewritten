@@ -91,7 +91,7 @@ The alternative engines are young projects. Expect missing features and rough ed
 | [Deus Exe Modern](https://github.com/theastropath/DeusExeModern) | automatic |
 | [DXController](https://github.com/dsgls/DXController) | automatic |
 | [Echelon Renderer](https://github.com/onnoj/DeusExEchelonRenderer) | automatic |
-| [Kentie D3D10 renderer](https://kentie.net/article/d3d10drv/) | link |
+| [Kentie D3D10 renderer](https://kentie.net/article/d3d10drv/) | automatic |
 | [Modernization Update](https://github.com/michaeljhkim/Deus-Ex-Modernization-Update) | link |
 | [Community Update](https://www.nexusmods.com/deusex/mods/60) | link |
 | [Official patch and maps patch](https://dxgalaxy.org/downloads/) | link |
@@ -112,7 +112,7 @@ The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com
 - **Borderless on the stock game:** the original `DeusEx.exe` has no borderless mode. The launcher notices, and at save time uses fullscreen at the same size instead (at your desktop size that looks identical and does not change the display mode).
 - **Ultrawide:** the field of view is worked out from the resolution (wider screens get a wider view so the picture is not zoomed in) and written for the stock exe; Deus Exe's own launcher does this itself. Ultrawide sizes such as 2560x1080, 3440x1440 and 3840x1600 are offered when your display supports them.
 - **Windowed warning:** a window with its title bar taller than the screen is flagged.
-- **Direct3D 9 renderer:** one click in Patches installs [D3D9DrvRTX](https://github.com/mmdanggg2/D3D9DrvRTX), a DX9 renderer for 1112fm.
+- **Direct3D 9 and 10 renderers:** one click in Patches installs [D3D9DrvRTX](https://github.com/mmdanggg2/D3D9DrvRTX) (DX9) or [Kentie's D3D10 renderer](https://kentie.net/article/d3d10drv/) (DX10, checked against a pinned checksum). Both undo cleanly. DX10 needs Microsoft's Visual C++ 2010 x86 and DirectX runtimes, linked from its page.
 - **Renderer list:** each renderer is labelled with its DirectX generation (DX7, DX9, DX10, DX11) or OpenGL, Glide or Software.
 - **DX11 and DX12:** the Graphics API panel installs [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2) into the game's System folder, with backups, so the DirectX 7, 8 and 9 renderers draw through Direct3D 11 or 12 and scale cleanly to the screen. **Remove** puts the game's files back.
 

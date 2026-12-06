@@ -82,6 +82,31 @@ pub fn install_release(
     result
 }
 
+/// Installs the `prefix/` folder of a fixed zip at `url`, which must match
+/// `sha256`, for patches that are not on GitHub releases.
+pub fn install_url_zip(
+    url: &str,
+    sha256: &str,
+    prefix: &str,
+    dest: &Path,
+    backup: &Path,
+    tag: &str,
+    progress: impl FnMut(u64, u64),
+) -> Result<Manifest, String> {
+    if !url.starts_with("https://") {
+        return Err("the download is not https; refusing it".into());
+    }
+    let file = std::env::temp_dir().join(format!("deusexe-patch-{}.zip", std::process::id()));
+    let result = crate::download::download_with_progress(url, &file, progress).and_then(|_| {
+        if crate::tool::sha256_of(&file)? != sha256 {
+            return Err("the download does not match its known checksum; refusing it".into());
+        }
+        install_zip_from(&file, prefix, dest, backup, tag)
+    });
+    let _ = fs::remove_file(&file);
+    result
+}
+
 /// Notes what is about to be written at `relative` under `dest`: copies the
 /// file it will replace into `backup/files`, records it in `manifest`, and
 /// returns the path to write.
@@ -134,6 +159,18 @@ pub fn install_zip(
     backup: &Path,
     tag: &str,
 ) -> Result<Manifest, String> {
+    install_zip_from(archive, "", dest, backup, tag)
+}
+
+/// Like [`install_zip`], but takes only the files under `prefix/` in the zip
+/// (empty for all of them) and unpacks them without that folder name.
+pub fn install_zip_from(
+    archive: &Path,
+    prefix: &str,
+    dest: &Path,
+    backup: &Path,
+    tag: &str,
+) -> Result<Manifest, String> {
     let mut zip = zip::ZipArchive::new(
         File::open(archive).map_err(|e| format!("cannot open the patch: {e}"))?,
     )
@@ -155,6 +192,13 @@ pub fn install_zip(
             }
             let Some(relative) = entry.enclosed_name() else {
                 return Err(format!("unsafe path in the patch: {}", entry.name()));
+            };
+            let relative = if prefix.is_empty() {
+                relative
+            } else if let Ok(inner) = relative.strip_prefix(prefix) {
+                inner.to_path_buf()
+            } else {
+                continue;
             };
             total += entry.size();
             if total > MAX_BYTES {
@@ -315,6 +359,41 @@ mod tests {
         m.write(&dir).unwrap();
         assert_eq!(Manifest::read(&dir), Some(m));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "downloads Kentie's D3D10 renderer"]
+    fn live_kentie_d3d10_installs_and_removes() {
+        let root = scratch("kentie");
+        let game = root.join("System");
+        fs::create_dir_all(&game).unwrap();
+        let m = install_url_zip(
+            "https://kentie.net/article/d3d10drv/files/d3d10drv-v29.zip",
+            "1bd1973a477dcb4f07b07823503e083b7f519964ddeed940f9988a1334615f56",
+            "DeusEx",
+            &game,
+            &root.join("backup"),
+            "v29",
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(game.join("d3d10drv.dll").is_file());
+        assert!(game.join("D3D10Drv.int").is_file());
+        assert!(!game.join("Rune").exists() && !game.join("DeusEx").exists());
+        assert!(m.created.len() >= 15);
+        uninstall(&game, &root.join("backup")).unwrap();
+        assert!(!game.join("d3d10drv.dll").exists());
+        let bad = install_url_zip(
+            "https://kentie.net/article/d3d10drv/files/d3d10drv-v29.zip",
+            &"0".repeat(64),
+            "DeusEx",
+            &game,
+            &root.join("b2"),
+            "v29",
+            |_, _| {},
+        );
+        assert!(bad.is_err());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

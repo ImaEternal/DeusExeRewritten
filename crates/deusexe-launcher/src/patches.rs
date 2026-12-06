@@ -13,6 +13,16 @@ pub(crate) enum Source {
         prerelease: bool,
         dest: &'static str,
     },
+    /// A fixed zip outside GitHub, pinned by checksum; only `folder/` inside
+    /// it goes into `dest`.
+    Zip {
+        page: &'static str,
+        url: &'static str,
+        sha256: &'static str,
+        version: &'static str,
+        folder: &'static str,
+        dest: &'static str,
+    },
     /// Installed by hand from this page.
     Page(&'static str),
 }
@@ -97,9 +107,16 @@ pub(crate) const PATCHES: &[PatchDef] = &[
         id: "d3d10",
         name: "Kentie D3D10 renderer",
         kind: "renderer",
-        blurb: "Direct3D 10 renderer that adjusts FOV for wide and multi-monitor setups. Needs the VC++ and DirectX runtimes.",
+        blurb: "Direct3D 10 renderer that adjusts FOV for wide and multi-monitor setups. Needs the Visual C++ 2010 x86 and DirectX runtimes from Microsoft (links on its page). Choose it under Renderer after installing.",
         engines: &[ORIGINAL],
-        source: Source::Page("https://kentie.net/article/d3d10drv/"),
+        source: Source::Zip {
+            page: "https://kentie.net/article/d3d10drv/",
+            url: "https://kentie.net/article/d3d10drv/files/d3d10drv-v29.zip",
+            sha256: "1bd1973a477dcb4f07b07823503e083b7f519964ddeed940f9988a1334615f56",
+            version: "v29",
+            folder: "DeusEx",
+            dest: "System",
+        },
     },
     PatchDef {
         id: "modernization",
@@ -158,6 +175,17 @@ pub(crate) fn compatible(patch: &PatchDef, engine: &str) -> bool {
     patch.engines.contains(&engine)
 }
 
+impl Source {
+    /// The game sub-folder this source installs into, when the launcher can
+    /// install it (and so undo it).
+    pub(crate) fn dest(&self) -> Option<&'static str> {
+        match self {
+            Source::Release { dest, .. } | Source::Zip { dest, .. } => Some(dest),
+            Source::Page(_) => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +204,17 @@ mod tests {
             match &p.source {
                 Source::Release { repo, dest, .. } => {
                     assert!(valid_repo(repo));
+                    assert!(!dest.contains(".."));
+                }
+                Source::Zip {
+                    page,
+                    url,
+                    sha256,
+                    dest,
+                    ..
+                } => {
+                    assert!(page.starts_with("https://") && url.starts_with("https://"));
+                    assert_eq!(sha256.len(), 64);
                     assert!(!dest.contains(".."));
                 }
                 Source::Page(url) => assert!(url.starts_with("https://")),
