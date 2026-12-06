@@ -8,6 +8,7 @@ pub(crate) enum Tab {
     DataDirs,
     Downloads,
     Engines,
+    Editor,
     Shots,
 }
 
@@ -175,6 +176,7 @@ impl App {
             Ok("data") | Ok("datadirs") => Tab::DataDirs,
             Ok("downloads") => Tab::Downloads,
             Ok("engines") => Tab::Engines,
+            Ok("editor") => Tab::Editor,
             Ok("shots") => Tab::Shots,
             _ => Tab::Settings,
         };
@@ -398,6 +400,7 @@ impl App {
                 "Engines",
                 "Choose what runs the game; install or remove engines.",
             ),
+            Tab::Editor => ("Map editor", "DeusEdix: build and test your own maps."),
             Tab::Shots => ("Screenshots", "Pictures taken in game."),
         };
         let path = match self.tab {
@@ -407,6 +410,7 @@ impl App {
             Tab::DataDirs => "data",
             Tab::Downloads => "downloads",
             Tab::Engines => "engines",
+            Tab::Editor => "editor",
             Tab::Shots => "shots",
         };
         let cursor = if ((self.logo_time * 1.6) as u32).is_multiple_of(2) {

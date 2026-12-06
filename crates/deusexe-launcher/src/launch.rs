@@ -47,6 +47,21 @@ impl App {
             platform::is_steam_install(install),
             engine.map(|(state, def)| (def, state.exe.as_path())),
         );
+        // An engine gets a clean DLL search path: its own folder, then Windows'
+        // own. A stray 32-bit copy of a DLL on the user's PATH is what turns
+        // into the 0xC000007B start-up error.
+        #[cfg(windows)]
+        let plan = {
+            let mut plan = plan;
+            if engine.is_some() {
+                let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+                plan.env.push((
+                    "PATH".into(),
+                    format!("{};{root}\\System32;{root}", plan.cwd.display()),
+                ));
+            }
+            plan
+        };
         #[cfg(windows)]
         match std::process::Command::new(&plan.program)
             .args(&plan.args)

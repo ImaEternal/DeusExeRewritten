@@ -49,7 +49,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         // turned every start-up failure into a silent exit.
         args: |root| vec![path_arg(root)],
         env: None,
-        in_system: true,
+        in_system: false,
     },
     EngineDef {
         id: "dxrust",
@@ -66,7 +66,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         },
         args: |root| vec!["--game".into(), path_arg(root)],
         env: None,
-        in_system: true,
+        in_system: false,
     },
     EngineDef {
         id: "surreal",
@@ -80,7 +80,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         asset_ok: |n| lower(n) == "surrealengine-windows-prerelease.zip",
         args: |root| vec![path_arg(root)],
         env: None,
-        in_system: true,
+        in_system: false,
     },
     EngineDef {
         id: "opende",
@@ -115,6 +115,109 @@ fn pe_machine(path: &Path) -> Option<u16> {
     let mut pe = [0u8; 6];
     file.read_exact(&mut pe).ok()?;
     (&pe[..4] == b"PE\0\0").then(|| u16::from_le_bytes([pe[4], pe[5]]))
+}
+
+/// Names of the DLLs a PE file imports, read from its import table.
+fn pe_imports(path: &Path) -> Vec<String> {
+    let Ok(data) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let u16_at = |o: usize| {
+        data.get(o..o + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let u32_at = |o: usize| {
+        data.get(o..o + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let Some(pe) = u32_at(60) else {
+        return Vec::new();
+    };
+    let Some(sections) = u16_at(pe + 6) else {
+        return Vec::new();
+    };
+    let Some(opt_size) = u16_at(pe + 20) else {
+        return Vec::new();
+    };
+    let opt = pe + 24;
+    let dir = match u16_at(opt) {
+        Some(0x20b) => opt + 120,
+        Some(0x10b) => opt + 104,
+        _ => return Vec::new(),
+    };
+    let Some(import_rva) = u32_at(dir) else {
+        return Vec::new();
+    };
+    let table = opt + opt_size;
+    let to_offset = |rva: usize| {
+        (0..sections).find_map(|i| {
+            let s = table + i * 40;
+            let (virt, size, raw) = (
+                u32_at(s + 12)?,
+                u32_at(s + 16)?.max(u32_at(s + 8)?),
+                u32_at(s + 20)?,
+            );
+            (rva >= virt && rva < virt + size).then(|| rva - virt + raw)
+        })
+    };
+    let Some(mut at) = to_offset(import_rva) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    while let (Some(name_rva), Some(next)) = (u32_at(at + 12), Some(at + 20)) {
+        if name_rva == 0 || names.len() > 256 {
+            break;
+        }
+        if let Some(start) = to_offset(name_rva) {
+            let bytes: Vec<u8> = data[start..]
+                .iter()
+                .take_while(|b| **b != 0)
+                .copied()
+                .collect();
+            names.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        at = next;
+    }
+    names
+}
+
+/// Where Windows would find `dll` for a program in `exe_dir`: its own folder,
+/// then the system folders, then the working folder and PATH.
+fn resolve_dll(dll: &str, exe_dir: &Path, cwd: &Path, path_var: &str) -> Option<PathBuf> {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from);
+    let mut dirs = vec![exe_dir.to_path_buf()];
+    if let Some(root) = &root {
+        dirs.push(root.join("System32"));
+        dirs.push(root.clone());
+    }
+    dirs.push(cwd.to_path_buf());
+    dirs.extend(std::env::split_paths(path_var));
+    dirs.into_iter().map(|d| d.join(dll)).find(|p| p.is_file())
+}
+
+/// The DLLs the engine would load that are the wrong kind, found by walking
+/// its import table the way Windows resolves it. Only meaningful on Windows.
+fn bad_imports(exe: &Path, cwd: &Path) -> Vec<String> {
+    let Some(dir) = exe.parent() else {
+        return Vec::new();
+    };
+    let path_var = std::env::var("PATH").unwrap_or_default();
+    let mut issues = Vec::new();
+    for dll in pe_imports(exe) {
+        if dll.to_ascii_lowercase().starts_with("api-ms-win-") {
+            continue;
+        }
+        if let Some(found) = resolve_dll(&dll, dir, cwd, &path_var)
+            && let Some(machine) = pe_machine(&found)
+            && machine != 0x8664
+        {
+            issues.push(format!(
+                "{dll} would be loaded from {} and is 32-bit",
+                found.display()
+            ));
+        }
+    }
+    issues
 }
 
 /// Problems that would stop `exe` from starting: a missing file, or a program
@@ -162,6 +265,9 @@ pub(crate) fn diagnose(exe: &Path, own: Option<&[String]>) -> Vec<String> {
                 "{name} is damaged (not a program file); reinstall the engine"
             )),
         }
+    }
+    if cfg!(windows) {
+        issues.extend(bad_imports(exe, dir));
     }
     issues
 }
@@ -272,5 +378,18 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[ignore = "needs a Windows exe: set PE_SAMPLE"]
+    fn reads_the_import_table_of_a_real_exe() {
+        let path = std::env::var("PE_SAMPLE").unwrap();
+        let imports = pe_imports(Path::new(&path));
+        println!("IMPORTS {imports:?}");
+        assert!(
+            imports
+                .iter()
+                .any(|i| i.eq_ignore_ascii_case("kernel32.dll"))
+        );
     }
 }

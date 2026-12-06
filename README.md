@@ -35,7 +35,7 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 - Your choice is remembered. Press Launch and the right engine starts with the right arguments for that engine; nothing to configure by hand. If the selected engine is removed, the launcher falls back to the original automatically.
 
 **Mods and patches**
-- **ModDB catalog** with 33 mods, installed in one click. Archives can be ZIP, 7z, RAR, Inno Setup, NSIS or WIM, and large files download over parallel connections.
+- **ModDB catalog** with 33 mods: 22 install in one click and were each downloaded and checked, and the rest link to their page because their installers cannot be unpacked safely by a launcher. Archives can be ZIP, 7z, RAR, Inno Setup, NSIS or WIM, and large files download over parallel connections.
 - **Install from your own archive** with a file picker.
 - **Patches** list the engines each one works on, and the launcher blocks the install while an incompatible engine is active. Installed patches back up every file they replace, so removing one restores the original game exactly.
 - **Screenshots** gallery for the pictures the game and engines save, with viewer, delete and open-folder.
@@ -101,6 +101,10 @@ The alternative engines are young projects. Expect missing features and rough ed
 
 Every patch here is listed as working on the original engine only. Items marked "link" ship as installers or live on sites that cannot be fetched automatically, so the launcher opens their page.
 
+## Map editor
+
+The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com/Gabby16Bitbox/DeusEdix), a map editor for Deus Ex and Deus Ex: Revision by Gabby16Bitbox. The launcher checks the installer against the checksum the author publishes next to it, then runs it. **Check for update** compares the newest release with what you installed. DeusEdix is its own project under GPL-3.0; this launcher only fetches it and is not affiliated with it.
+
 ## Under the hood
 
 **Rust, one codebase, no web view.** The launcher is a native [egui](https://github.com/emilk/egui) app on OpenGL (`eframe`), split into small crates so the install logic, the mod kit and the UI can be tested apart. It ships as a single executable, built with LTO and size optimisation.
@@ -164,6 +168,9 @@ Ideas for the install check, launch plan and recovery notes came from the Deus E
 - [Grissyelda, DX Rust](https://github.com/Grissyelda/dx-rust)
 - [dpjudas, Surreal Engine](https://github.com/dpjudas/SurrealEngine)
 - [jarmitage99, OpenDE](https://github.com/jarmitage99/OpenDE)
+
+**Tool makers**
+- [Gabby16Bitbox, DeusEdix](https://github.com/Gabby16Bitbox/DeusEdix), the map editor
 
 **Patch and fix makers**
 - [theastropath, Deus Exe Modern](https://github.com/theastropath/DeusExeModern)

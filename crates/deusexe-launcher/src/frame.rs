@@ -86,6 +86,7 @@ impl eframe::App for App {
                     (Tab::DataDirs, "DATA", Icon::Folder),
                     (Tab::Downloads, "DOWNLOAD", Icon::Download),
                     (Tab::Engines, "ENGINES", Icon::Gear),
+                    (Tab::Editor, "EDITOR", Icon::Mods),
                     (Tab::Shots, "SHOTS", Icon::Monitor),
                 ];
                 for (index, (tab, label, icon)) in items.into_iter().enumerate() {
@@ -144,6 +145,7 @@ impl eframe::App for App {
                         self.patches_ui(ui);
                     }
                     Tab::Engines => self.engines_ui(ui),
+                    Tab::Editor => self.editor_ui(ui),
                     Tab::Shots => self.shots_ui(ui),
                 });
             });

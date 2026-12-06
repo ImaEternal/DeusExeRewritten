@@ -437,24 +437,10 @@ pub fn install_archive(
     extract_archive(archive, temp.path())?;
     let content = match find_content_root(temp.path()) {
         Ok(content) => content,
-        Err(root_error) => {
-            let inner = temp.path().join("__inner");
-            let wims = find_wims(temp.path());
-            if !wims.is_empty() {
-                for wim in wims {
-                    extract_with_7z(&wim, &inner)?;
-                }
-                find_content_root(&inner)?
-            } else {
-                let Some(installer) = find_installer(temp.path())? else {
-                    return Err(root_error);
-                };
-                extract_installer(&installer, &inner)?;
-                find_content_root(&inner)?
-            }
-        }
+        Err(root_error) => resolve_fallback(temp.path(), root_error)?,
     };
 
+    remove_stream_leftovers(&content);
     std::fs::create_dir_all(game_root).map_err(|e| e.to_string())?;
     if std::fs::rename(&content, &target).is_err() {
         // Cross-device move: a half-copied folder would show up as a broken
@@ -506,17 +492,30 @@ fn extract_installer(installer: &Path, dest: &Path) -> Result<(), String> {
 
 fn extract_with_7z(installer: &Path, dest: &Path) -> Result<(), String> {
     let tool = find_7z().ok_or("7-Zip is not installed")?;
-    let status = std::process::Command::new(&tool)
+    let output = std::process::Command::new(&tool)
         .arg("x")
         .arg("-y")
         .arg(format!("-o{}", dest.display()))
         .arg(installer)
-        .status()
+        .output()
         .map_err(|e| format!("could not run {}: {e}", tool.display()))?;
-    if status.success() {
+    if output.status.success() {
         Ok(())
     } else {
-        Err(format!("{} exited with {status}", tool.display()))
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        let detail: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.contains("ERROR") || l.contains("Can not") || l.contains("Unsupported"))
+            .take(3)
+            .collect();
+        Err(format!(
+            "{} exited with {} ({})",
+            tool.display(),
+            output.status,
+            detail.join("; ")
+        ))
     }
 }
 
@@ -710,6 +709,65 @@ fn find_wims(dir: &Path) -> Vec<PathBuf> {
     wims
 }
 
+/// Everything an archive that is not a ready mod folder can still be: disc
+/// images, installers (one or several), zips inside the zip, or loose files.
+fn resolve_fallback(root: &Path, root_error: String) -> Result<PathBuf, String> {
+    let inner = root.join("__inner");
+    let wims = find_wims(root);
+    if !wims.is_empty() {
+        for wim in wims {
+            extract_with_7z(&wim, &inner)?;
+        }
+    } else {
+        let installers = find_installers(root)?;
+        let mut failures = Vec::new();
+        let mut extracted = false;
+        for installer in &installers {
+            match extract_installer(installer, &inner) {
+                Ok(()) => extracted = true,
+                Err(error) => failures.push(error),
+            }
+        }
+        for zip in find_by_extension(root, "zip") {
+            if extract_zip(&zip, &inner).is_ok() {
+                extracted = true;
+            }
+        }
+        if !extracted {
+            return match failures.into_iter().next() {
+                Some(error) => Err(error),
+                None => crate::layout::organize_flat(root, &root.join("__flat"))?.ok_or(root_error),
+            };
+        }
+    }
+    match find_content_root(&inner) {
+        Ok(found) => Ok(found),
+        Err(_) => crate::layout::organize_flat(&inner, &root.join("__flat"))?
+            .or(crate::layout::organize_flat(root, &root.join("__flat"))?)
+            .ok_or(root_error),
+    }
+}
+
+fn find_by_extension(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)))
+        .collect();
+    found.sort();
+    found
+}
+
+fn find_installers(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut all = find_by_extension(dir, "exe");
+    all.extend(find_by_extension(dir, "msi"));
+    all.sort();
+    Ok(all)
+}
+
+#[allow(dead_code)]
 fn find_installer(dir: &Path) -> Result<Option<PathBuf>, String> {
     let mut installers: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
@@ -796,21 +854,36 @@ fn safe_relative(name: &str) -> Option<PathBuf> {
 /// `Setup.exe` and a copy of the base game's System folder. Installing the
 /// wrapper would drop a second game engine into the mod list.
 fn wrapped_mod(extracted: &Path) -> Option<PathBuf> {
-    let has_setup = std::fs::read_dir(extracted).ok()?.flatten().any(|e| {
-        e.file_name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case("setup.exe")
-    });
-    if !has_setup {
+    fn has_setup(dir: &Path) -> bool {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("setup.exe")
+            })
+    }
+    fn mod_folders(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if path.join("System").is_dir() && path.join("Maps").is_dir() {
+                out.push(path);
+            } else if depth > 0 {
+                mod_folders(&path, depth - 1, out);
+            }
+        }
+    }
+    if !has_setup(extracted) {
         return None;
     }
-    let mut mods = std::fs::read_dir(extracted)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.join("System").is_dir() && p.join("Maps").is_dir());
-    let found = mods.next()?;
-    mods.next().is_none().then_some(found)
+    let mut found = Vec::new();
+    mod_folders(extracted, 1, &mut found);
+    (found.len() == 1).then(|| found.remove(0))
 }
 
 fn find_content_root(extracted: &Path) -> Result<PathBuf, String> {
@@ -845,6 +918,26 @@ fn find_content_root(extracted: &Path) -> Result<PathBuf, String> {
             ))
         }
         _ => Err("archive contains several mod folders; install it manually".into()),
+    }
+}
+
+/// Windows alternate-data-stream entries (`name:com.dropbox.attributes`) show
+/// up as real files when an archive made on a synced disk is unpacked
+/// elsewhere. A ':' cannot be in a Windows file name, so they are junk.
+fn remove_stream_leftovers(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let top = dir.parent().is_some() && name.starts_with("$PLUGINSDIR");
+        if name.contains(':') || top {
+            let _ = if path.is_dir() {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+        } else if path.is_dir() {
+            remove_stream_leftovers(&path);
+        }
     }
 }
 
@@ -1092,11 +1185,11 @@ mod tests {
     #[test]
     fn setup_wrapper_installs_the_inner_mod_folder() {
         let dir = temp("wrapper");
-        for sub in ["System", "TNM2/System", "TNM2/Maps"] {
+        for sub in ["System", "Mods/TNM2/System", "Mods/TNM2/Maps"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
         std::fs::write(dir.join("Setup.exe"), b"x").unwrap();
-        assert_eq!(find_content_root(&dir).unwrap(), dir.join("TNM2"));
+        assert_eq!(find_content_root(&dir).unwrap(), dir.join("Mods/TNM2"));
         std::fs::remove_file(dir.join("Setup.exe")).unwrap();
         assert_eq!(find_content_root(&dir).unwrap(), dir);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1127,6 +1220,20 @@ mod tests {
                         .map(|e| e.file_name().to_string_lossy().into_owned())
                         .collect();
                     top.sort();
+                    if std::env::var_os("DUMP").is_some() {
+                        for dir in top.iter().filter(|n| path.join(n).is_dir()) {
+                            let mut kids: Vec<String> = std::fs::read_dir(path.join(dir))
+                                .map(|d| {
+                                    d.flatten()
+                                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            kids.sort();
+                            kids.truncate(10);
+                            println!("  {dir}/: {}", kids.join(", "));
+                        }
+                    }
                     let ok = crate::mods::is_mod_dir(&path);
                     println!(
                         "REPORT {} | {} | mod_dir={ok} | {}s | {}",
