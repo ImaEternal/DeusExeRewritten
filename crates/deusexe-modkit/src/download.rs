@@ -551,26 +551,6 @@ fn copy_missing(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Installs a mod from a pinned direct download (not ModDB) as `mod_name`.
-pub fn direct_install(
-    game_root: &Path,
-    mod_name: &str,
-    url: &str,
-    pin: &str,
-    progress: impl FnMut(u64, u64),
-) -> Result<PathBuf, String> {
-    if pin.trim_start_matches("content:").len() != 64 {
-        return Err("a download without a known checksum is refused".into());
-    }
-    let temp = TempDir::new("direct")?;
-    let archive = temp.path().join("mod.zip");
-    download_with_progress(url, &archive, progress)?;
-    if !crate::tool::matches_pin(&archive, pin)? {
-        return Err("the download does not match its known checksum; refusing it".into());
-    }
-    install_archive(game_root, mod_name, &archive)
-}
-
 pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     match format_for(&archive.to_string_lossy()) {
@@ -1342,9 +1322,7 @@ mod tests {
             let game = temp(&format!("all-{}", entry.id));
             let folder = crate::catalog::folder_name(entry);
             let start = std::time::Instant::now();
-            let result = if let Some((url, pin, _)) = entry.direct {
-                direct_install(&game, &folder, url, pin, |_, _| {})
-            } else {
+            let result = {
                 match entry.download_id {
                     Some(id) => moddb_install_with_progress(
                         &game,
@@ -1392,6 +1370,57 @@ mod tests {
                             kids.sort();
                             kids.truncate(10);
                             println!("  {dir}/: {}", kids.join(", "));
+                        }
+                    }
+                    if std::env::var_os("INIS").is_some() {
+                        let mut seen = std::collections::BTreeSet::new();
+                        fn scan(
+                            d: &Path,
+                            base: &Path,
+                            seen: &mut std::collections::BTreeSet<String>,
+                            depth: u8,
+                        ) {
+                            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                                let p = e.path();
+                                if p.is_dir() {
+                                    if depth < 3 {
+                                        scan(&p, base, seen, depth + 1);
+                                    }
+                                    continue;
+                                }
+                                let name = e.file_name().to_string_lossy().to_lowercase();
+                                let rel = p.strip_prefix(base).unwrap().display().to_string();
+                                if name.ends_with(".exe")
+                                    || name.ends_with(".cmd")
+                                    || name.ends_with(".bat")
+                                {
+                                    seen.insert(format!("EXE {rel}"));
+                                }
+                                if name.ends_with(".ini") && depth <= 2 {
+                                    for l in String::from_utf8_lossy(
+                                        &std::fs::read(&p).unwrap_or_default(),
+                                    )
+                                    .lines()
+                                    {
+                                        let l = l.trim();
+                                        if let Some(v) = l.strip_prefix("Paths=") {
+                                            let v = v.replace('/', "\\");
+                                            if !v.starts_with("..\\System\\")
+                                                && !v.starts_with("..\\Maps\\")
+                                                && !v.starts_with("..\\Textures\\")
+                                                && !v.starts_with("..\\Sounds\\")
+                                                && !v.starts_with("..\\Music\\")
+                                            {
+                                                seen.insert(format!("PATH {rel}: {l}"));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        scan(&path, &path, &mut seen, 0);
+                        for s in seen.iter().take(14) {
+                            println!("INFO {} | {s}", entry.id);
                         }
                     }
                     let ok = crate::mods::is_mod_dir(&path);

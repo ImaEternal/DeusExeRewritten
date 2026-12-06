@@ -12,14 +12,6 @@ impl App {
                 .color(DIM)
                 .size(12.0),
             );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(
-                    "Disclaimer: these mods are made by other people. Some may be outdated, deprecated or hard to install, and a download can fail or leave a mod that does not run on your setup. Use them at your own discretion.",
-                )
-                .color(AMBER)
-                .size(12.0),
-            );
             ui.add_space(6.0);
             let names: Vec<String> = self.mods.iter().map(|m| m.name.clone()).collect();
             egui::ScrollArea::vertical()
@@ -60,6 +52,16 @@ impl App {
                                                     .size(9.0)
                                                     .strong(),
                                             );
+                                            if self.active_engine != engines::ORIGINAL {
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "not verified with {}; made for the original engine",
+                                                        engines::display_name(&self.active_engine)
+                                                    ))
+                                                    .font(mono(10.0))
+                                                    .color(AMBER),
+                                                );
+                                            }
                                         });
                                         ui.with_layout(
                                             Layout::right_to_left(Align::Center),
@@ -123,7 +125,7 @@ impl App {
                 });
         });
         if let Some(entry) = install {
-            self.install_catalog_entry(entry);
+            self.pending = Some(Pending::Mod(entry));
         }
         if let Some(name) = activate {
             self.settings.active_mod = name.clone();
@@ -135,27 +137,12 @@ impl App {
         }
     }
 
-    fn install_catalog_entry(&mut self, entry: &'static catalog::ModEntry) {
+    pub(crate) fn install_catalog_entry(&mut self, entry: &'static catalog::ModEntry) {
         let game_root = self.game_root.clone();
         let folder = catalog::folder_name(entry);
         self.start_job(format!("Installing {}…", entry.name), move |tx| {
             // Curated ids are verified stable releases; resolve RSS only when
             // the catalog has no id.
-            if let Some((url, pin, _)) = entry.direct {
-                let tx = tx.clone();
-                return download::direct_install(
-                    &game_root,
-                    &folder,
-                    url,
-                    pin,
-                    move |read, total| {
-                        if total > 0 {
-                            let _ = tx.send(JobMsg::Progress(read as f32 / total as f32));
-                        }
-                    },
-                )
-                .map(|path| format!("Installed {} into {}.", entry.name, path.display()));
-            }
             let file_id = match entry.download_id {
                 Some(id) => id,
                 None => download::latest_file_id(entry.page)?,

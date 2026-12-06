@@ -7,9 +7,16 @@ pub(crate) enum Tab {
     Mods,
     DataDirs,
     Downloads,
+    Multiplayer,
     Engines,
     Editor,
     Shots,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Pending {
+    Mod(&'static catalog::ModEntry),
+    Engine(&'static EngineDef),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,9 +102,12 @@ pub(crate) struct App {
     pub(crate) active_engine: String,
     /// A button waiting for a second click (an uninstall).
     pub(crate) confirm: Option<String>,
+    /// An install waiting for the user to accept its warning.
+    pub(crate) pending: Option<Pending>,
     pub(crate) dgv_output: String,
     pub(crate) dgv_scaling: String,
     pub(crate) dpi_fix: bool,
+    pub(crate) mp_options: multiplayer::Options,
     pub(crate) borderless_ok: bool,
     /// The desktop's current size, where the platform can report it.
     pub(crate) desktop: Option<(u32, u32)>,
@@ -181,6 +191,7 @@ impl App {
             Ok("mods") => Tab::Mods,
             Ok("data") | Ok("datadirs") => Tab::DataDirs,
             Ok("downloads") => Tab::Downloads,
+            Ok("multiplayer") => Tab::Multiplayer,
             Ok("engines") => Tab::Engines,
             Ok("editor") => Tab::Editor,
             Ok("shots") => Tab::Shots,
@@ -271,12 +282,14 @@ impl App {
             engines_root,
             active_engine,
             confirm: None,
+            pending: None,
             dgv_output: launcher_value(&config_path_for_dgv, "DgvOutput")
                 .unwrap_or_else(|| "bestavailable".into()),
             dgv_scaling: launcher_value(&config_path_for_dgv, "DgvScaling")
                 .unwrap_or_else(|| "stretched_ar".into()),
             borderless_ok,
             dpi_fix: launcher_value(&config_path_for_dgv, "DpiFix").is_none_or(|v| v != "0"),
+            mp_options: multiplayer::Options::default(),
             desktop: desktop_size(),
             shots: ShotsState::default(),
             install_issues,
@@ -430,6 +443,7 @@ impl App {
                 "Package search paths and .int overrides.",
             ),
             Tab::Downloads => ("Downloader", "Popular ModDB releases, installed for you."),
+            Tab::Multiplayer => ("Multiplayer", "One-click setup for online play."),
             Tab::Engines => (
                 "Engines",
                 "Choose what runs the game; install or remove engines.",
@@ -443,6 +457,7 @@ impl App {
             Tab::Mods => "mods",
             Tab::DataDirs => "data",
             Tab::Downloads => "downloads",
+            Tab::Multiplayer => "multiplayer",
             Tab::Engines => "engines",
             Tab::Editor => "editor",
             Tab::Shots => "shots",
@@ -468,6 +483,11 @@ impl App {
                 ui.label(RichText::new(blurb).color(DIM).size(11.5));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.menu_button(RichText::new("LINKS v").font(mono(11.0)), |ui| {
+                    for (name, url) in COMMUNITY_LINKS {
+                        ui.hyperlink_to(*name, *url);
+                    }
+                });
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(190.0, 100.0), egui::Sense::hover());
                 ui.painter().image(
@@ -556,4 +576,83 @@ pub(crate) fn decode_texture_opt(
         egui::ColorImage { size, pixels },
         TextureOptions::LINEAR,
     ))
+}
+
+/// Communities and references shown in the LINKS menu.
+const COMMUNITY_LINKS: &[(&str, &str)] = &[
+    ("PlayDeusEx Discord", "https://discord.gg/FD2H3ZfZaJ"),
+    (
+        "More Deus Ex Discord servers",
+        "https://deusexhq.gitlab.io/kb/discord.html",
+    ),
+    (
+        "Deus Ex Network (servers, files)",
+        "https://www.deusexnetwork.com/",
+    ),
+    ("DXMP knowledge base", "https://deusexhq.gitlab.io/kb/"),
+    ("Deus Ex Alpha forums", "https://www.dxalpha.com/forum/"),
+    ("Deus Ex ModDB", "https://www.moddb.com/games/deus-ex"),
+    ("Deus Ex wiki", "https://deusex.fandom.com/"),
+    ("Deus Ex Constructor", "https://www.deusexconstructor.com/"),
+];
+
+impl App {
+    /// The warning shown before an install; the install starts only on accept.
+    pub(crate) fn pending_dialog(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending else {
+            return;
+        };
+        let (title, name, mut lines): (&str, &str, Vec<String>) = match pending {
+            Pending::Mod(entry) => (
+                "INSTALL MOD",
+                entry.name,
+                vec![
+                    "This mod was made by other people. It may be outdated or deprecated, may have install problems, and may not run on your setup. Use it at your own discretion.".into(),
+                ],
+            ),
+            Pending::Engine(def) => (
+                "EXPERIMENTAL ENGINE",
+                def.name,
+                vec![
+                    "This is an experimental Rust rewrite of the engine with a lot of AI involvement. Use it at your own discretion.".into(),
+                ],
+            ),
+        };
+        if let Pending::Mod(_) = pending
+            && self.active_engine != engines::ORIGINAL
+        {
+            lines.push(format!(
+                "Mods are made for the original engine. They are not verified with {}.",
+                engines::display_name(&self.active_engine)
+            ));
+        }
+        let mut accept = false;
+        let mut cancel = false;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(RichText::new(name).strong().size(15.0));
+                for line in &lines {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(line).color(AMBER).size(12.5));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    accept = ui.button("INSTALL ANYWAY").clicked();
+                    cancel = ui.button("CANCEL").clicked();
+                });
+            });
+        if accept || cancel {
+            self.pending = None;
+        }
+        if accept {
+            match pending {
+                Pending::Mod(entry) => self.install_catalog_entry(entry),
+                Pending::Engine(def) => self.install_engine(def),
+            }
+        }
+    }
 }

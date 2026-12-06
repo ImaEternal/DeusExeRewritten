@@ -4,6 +4,7 @@ pub(crate) mod editor;
 pub(crate) mod engines;
 pub(crate) mod graphics;
 pub(crate) mod mods;
+pub(crate) mod multiplayer;
 pub(crate) mod patches;
 pub(crate) mod profile;
 pub(crate) mod settings;

@@ -1,12 +1,48 @@
 use crate::*;
 use patches::{PATCHES, PatchDef, Source};
 
+/// Installs one patch, reporting download progress on `tx`. A patch that is
+/// only a page has nothing to install.
+pub(crate) fn run_patch_install(
+    patch: &PatchDef,
+    dest: &Path,
+    backup: &Path,
+    tx: &std::sync::mpsc::Sender<JobMsg>,
+) -> Result<patch_store::Manifest, String> {
+    let tx = tx.clone();
+    let mut last = u32::MAX;
+    let progress = move |read: u64, total: u64| {
+        if let Some(percent) = (read * 100).checked_div(total)
+            && percent as u32 != last
+        {
+            last = percent as u32;
+            let _ = tx.send(JobMsg::Progress(read as f32 / total as f32));
+        }
+    };
+    match patch.source {
+        Source::Release {
+            repo,
+            asset_ok,
+            prerelease,
+            ..
+        } => patch_store::install_release(repo, prerelease, &asset_ok, dest, backup, progress),
+        Source::Zip {
+            url,
+            sha256,
+            version,
+            folder,
+            ..
+        } => patch_store::install_url_archive(url, sha256, folder, dest, backup, version, progress),
+        Source::Page(_) => Err("this patch is installed by hand from its page".into()),
+    }
+}
+
 impl App {
-    fn patch_backup(&self, id: &str) -> PathBuf {
+    pub(crate) fn patch_backup(&self, id: &str) -> PathBuf {
         self.engines_root.with_file_name("patches").join(id)
     }
 
-    fn patch_dest(&self, dest: &str) -> PathBuf {
+    pub(crate) fn patch_dest(&self, dest: &str) -> PathBuf {
         self.game_root.join(dest)
     }
 
@@ -33,67 +69,8 @@ impl App {
             self.error = Some(format!("{} is already installed.", patch.name));
             return;
         }
-        let (repo, asset_ok, prerelease) = match patch.source {
-            Source::Release {
-                repo,
-                asset_ok,
-                prerelease,
-                ..
-            } => (repo, asset_ok, prerelease),
-            Source::Zip {
-                url,
-                sha256,
-                version,
-                folder,
-                ..
-            } => {
-                self.start_job(format!("Installing {}…", patch.name), move |tx| {
-                    let tx = tx.clone();
-                    patch_store::install_url_archive(
-                        url,
-                        sha256,
-                        folder,
-                        &dest,
-                        &backup,
-                        version,
-                        move |read, total| {
-                            if total > 0 {
-                                let _ = tx.send(JobMsg::Progress(read as f32 / total as f32));
-                            }
-                        },
-                    )
-                    .map(|m| {
-                        format!(
-                            "{} {} installed ({} files).",
-                            patch.name,
-                            m.tag,
-                            m.created.len() + m.replaced.len()
-                        )
-                    })
-                });
-                return;
-            }
-            Source::Page(_) => return,
-        };
         self.start_job(format!("Installing {}…", patch.name), move |tx| {
-            let tx = tx.clone();
-            let mut last = u32::MAX;
-            patch_store::install_release(
-                repo,
-                prerelease,
-                &asset_ok,
-                &dest,
-                &backup,
-                move |read, total| {
-                    if let Some(percent) = (read * 100).checked_div(total)
-                        && percent as u32 != last
-                    {
-                        last = percent as u32;
-                        let _ = tx.send(JobMsg::Progress(read as f32 / total as f32));
-                    }
-                },
-            )
-            .map(|m| {
+            run_patch_install(patch, &dest, &backup, tx).map(|m| {
                 format!(
                     "{} {} installed ({} files).",
                     patch.name,
@@ -104,7 +81,7 @@ impl App {
         });
     }
 
-    fn remove_patch(&mut self, patch: &'static PatchDef) {
+    pub(crate) fn remove_patch(&mut self, patch: &'static PatchDef) {
         let Some(dest) = patch.source.dest() else {
             return;
         };

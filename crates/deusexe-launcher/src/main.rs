@@ -15,6 +15,7 @@ mod job;
 mod launch;
 mod launchfx;
 mod model;
+mod multiplayer;
 mod patches;
 mod pathfield;
 mod plan;

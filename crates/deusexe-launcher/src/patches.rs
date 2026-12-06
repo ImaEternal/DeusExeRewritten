@@ -56,59 +56,19 @@ fn lower(name: &str) -> String {
 
 pub(crate) const PATCHES: &[PatchDef] = &[
     PatchDef {
-        id: "dxmp-patch",
-        name: "DXMP Multiplayer Patch (2018)",
+        id: "dxmtl",
+        name: "DXMTL 1.52 beta 1",
         kind: "multiplayer",
-        blurb: "Community patches and multiplayer settings from the DXMP community. Single player is not affected. It replaces Launch.exe and a few System files, and Remove puts the originals back.",
+        blurb: "DXMTL multiplayer mod files, for servers that run this build. Only its files are added to System; no ini game type is changed, so single player is not affected.",
         engines: &[ORIGINAL],
         source: Source::Zip {
-            page: "https://www.dropbox.com/scl/fo/qel2vc00eqiewno8rk52v/AG5dCv13t9D43IPH8muwehs?rlkey=c2gmqx32c8scj8moyb597p0av&dl=0",
-            url: "https://www.dropbox.com/scl/fo/qel2vc00eqiewno8rk52v/AG5dCv13t9D43IPH8muwehs?rlkey=c2gmqx32c8scj8moyb597p0av&dl=1",
-            sha256: "content:d7d4ca21580606df7154f984d3c325ec621b00d28bce1e020134b3e8c213d0a4",
-            version: "2018",
-            folder: "Deus Ex",
-            dest: ".",
+            page: "https://www.deusexnetwork.com/files/DX1/multiplayer/mods/1031/DXMTL-v152b1.zip",
+            url: "https://download.deusexnetwork.com/734/DXMTL-v152b1.zip",
+            sha256: "cf660a67c67d7bcf759c17da5902de6803cba218dd456b4deec79d68bfb964d4",
+            version: "1.52b1",
+            folder: "",
+            dest: "System",
         },
-    },
-    PatchDef {
-        id: "hx-coop",
-        name: "HX Co-op client",
-        kind: "multiplayer",
-        blurb: "Co-op client by Han. Follow its installation guide and use a fresh copy of the game.",
-        engines: &[ORIGINAL],
-        source: Source::Page("https://wiki.deusexcoop.com/index.php?title=Installation"),
-    },
-    PatchDef {
-        id: "masterserver",
-        name: "Masterserver patch and guide",
-        kind: "multiplayer",
-        blurb: "How to find and join Deus Ex multiplayer games now that GameSpy is closed.",
-        engines: &[ORIGINAL],
-        source: Source::Page("https://deusexhq.github.io/#dxms/"),
-    },
-    PatchDef {
-        id: "dxmp-mods",
-        name: "DXMP mod collection",
-        kind: "multiplayer",
-        blurb: "Multiplayer mods and addons collected on ModDB.",
-        engines: &[ORIGINAL],
-        source: Source::Page("https://www.moddb.com/games/deus-ex/addons/deusex-mods"),
-    },
-    PatchDef {
-        id: "dxmp-kb",
-        name: "DXMP knowledge base",
-        kind: "multiplayer",
-        blurb: "Guides, clans and community links for Deus Ex multiplayer.",
-        engines: &[ORIGINAL],
-        source: Source::Page("https://deusexhq.github.io/"),
-    },
-    PatchDef {
-        id: "mp-retail-patch",
-        name: "Retail disc to 1112fm patch",
-        kind: "multiplayer",
-        blurb: "For a retail disc copy: patches the game to the latest 1112fm version. Run the installer it downloads.",
-        engines: &[ORIGINAL],
-        source: Source::Page("https://coding.hanfling.de/launch/mirror/DeusExMPPatch1112fm.exe"),
     },
     PatchDef {
         id: "cwdohnal-opengl",
@@ -583,7 +543,7 @@ mod tests {
                     ..
                 } => {
                     assert!(page.starts_with("http") && url.starts_with("http"));
-                    assert_eq!(sha256.trim_start_matches("content:").len(), 64);
+                    assert_eq!(sha256.len(), 64);
                     assert!(!dest.contains(".."));
                 }
                 Source::Page(url) => assert!(url.starts_with("http")),

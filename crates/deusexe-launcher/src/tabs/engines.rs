@@ -37,7 +37,7 @@ impl App {
         set_launcher_value(&self.config_path, "Engine", id);
     }
 
-    fn install_engine(&mut self, def: &'static EngineDef) {
+    pub(crate) fn install_engine(&mut self, def: &'static EngineDef) {
         let root = self.engines_root.clone();
         let system = if def.in_system {
             match self.system_dir() {
@@ -127,11 +127,6 @@ impl App {
                         detail.push_str(&format!("\nPROBLEM: {}", issues.join("; ")));
                     }
                 }
-                if def.id == "dxrust" {
-                    detail.push_str(
-                        "\nEXPERIMENTAL: this is an experimental Rust rewrite of the engine with a lot of AI involvement. Use at your own discretion.",
-                    );
-                }
                 let active = self.active_engine == def.id;
                 let confirm_key = format!("remove_{}", def.id);
                 let armed = self.confirm.as_deref() == Some(confirm_key.as_str());
@@ -210,7 +205,11 @@ impl App {
             self.select_engine(id);
         }
         if let Some(def) = install {
-            self.install_engine(def);
+            if def.id == "dxrust" {
+                self.pending = Some(Pending::Engine(def));
+            } else {
+                self.install_engine(def);
+            }
         }
         if let Some(def) = remove {
             self.confirm = None;

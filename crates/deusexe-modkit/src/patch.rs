@@ -93,7 +93,7 @@ pub fn install_url_archive(
     tag: &str,
     progress: impl FnMut(u64, u64),
 ) -> Result<Manifest, String> {
-    if sha256.trim_start_matches("content:").len() != 64 {
+    if sha256.len() != 64 {
         return Err("a download without a known checksum is refused".into());
     }
     let seven = url
@@ -107,7 +107,7 @@ pub fn install_url_archive(
     ));
     let unpacked = std::env::temp_dir().join(format!("deusexe-patch-{}-files", std::process::id()));
     let result = crate::download::download_with_progress(url, &file, progress).and_then(|_| {
-        if !crate::tool::matches_pin(&file, sha256)? {
+        if !crate::tool::sha256_of(&file)?.eq_ignore_ascii_case(sha256) {
             return Err("the download does not match its known checksum; refusing it".into());
         }
         if seven {

@@ -85,6 +85,7 @@ impl eframe::App for App {
                     (Tab::Mods, "MODS", Icon::Mods),
                     (Tab::DataDirs, "DATA", Icon::Folder),
                     (Tab::Downloads, "DOWNLOAD", Icon::Download),
+                    (Tab::Multiplayer, "MULTIPLAYER", Icon::Shield),
                     (Tab::Engines, "ENGINES", Icon::Gear),
                     (Tab::Editor, "EDITOR", Icon::Mods),
                     (Tab::Shots, "SHOTS", Icon::Monitor),
@@ -144,6 +145,7 @@ impl eframe::App for App {
                         self.downloads_ui(ui);
                         self.patches_ui(ui);
                     }
+                    Tab::Multiplayer => self.multiplayer_ui(ui),
                     Tab::Engines => self.engines_ui(ui),
                     Tab::Editor => self.editor_ui(ui),
                     Tab::Shots => self.shots_ui(ui),
@@ -152,6 +154,7 @@ impl eframe::App for App {
         if devtools::demo_launch(ctx) {
             self.begin_launch(ctx, false);
         }
+        self.pending_dialog(ctx);
         self.launch_overlay(ctx);
         self.intro_overlay(ctx);
         paint_scanlines(ctx);
