@@ -110,11 +110,11 @@ impl App {
         });
 
         #[cfg(windows)]
-        panel(ui, "REQUIRED RUNTIMES", |ui| {
+        panel(ui, "REQUIRED RUNTIME", |ui| {
             ui.label(
                 RichText::new(
-                    "The Nameless Mod's DXOgg music library needs the 32-bit Visual C++ 2008 and 2010 runtimes. \
-                     Its own installer would add them; unpacking it here does not. Installing over an existing copy is harmless.",
+                    "The Nameless Mod's DXOgg music library needs the 32-bit Visual C++ 2012 runtime. \
+                     Its own installer would add it; unpacking it here does not. Installing over an existing copy is harmless.",
                 )
                 .color(DIM)
                 .size(12.0),
@@ -123,11 +123,11 @@ impl App {
             if ui
                 .add_enabled(
                     self.job.is_none(),
-                    egui::Button::new("INSTALL VISUAL C++ RUNTIMES (X86)"),
+                    egui::Button::new("INSTALL VISUAL C++ 2012 RUNTIME (X86)"),
                 )
                 .clicked()
             {
-                self.start_job("Installing Visual C++ runtimes…", |tx| {
+                self.start_job("Installing Visual C++ 2012…", |tx| {
                     install_vc_runtimes(tx)
                 });
             }
@@ -168,22 +168,15 @@ impl App {
     }
 }
 
-/// Microsoft's 32-bit Visual C++ 2008 SP1 and 2010 SP1 redistributables, pinned by SHA-256.
+/// Microsoft's 32-bit Visual C++ 2012 Update 4 redistributable (the Nameless Mod's DXOgg.dll imports MSVCR110.dll),
+/// pinned by SHA-256.
 #[cfg(windows)]
-const VC_RUNTIMES: [(&str, &str, &str, &str); 2] = [
-    (
-        "Visual C++ 2008",
-        "https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe",
-        "8742bcbf24ef328a72d2a27b693cc7071e38d3bb4b9b44dec42aa3d2c8d61d92",
-        "/q",
-    ),
-    (
-        "Visual C++ 2010",
-        "https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x86.exe",
-        "99dce3c841cc6028560830f7866c9ce2928c98cf3256892ef8e6cf755147b0d8",
-        "/q /norestart",
-    ),
-];
+const VC_RUNTIMES: [(&str, &str, &str, &str); 1] = [(
+    "Visual C++ 2012",
+    "https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe",
+    "b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386",
+    "/q /norestart",
+)];
 
 /// Downloads each runtime, checks its hash, and runs it elevated (Windows asks for permission once per installer).
 #[cfg(windows)]
@@ -196,7 +189,7 @@ fn install_vc_runtimes(tx: &std::sync::mpsc::Sender<JobMsg>) -> Result<String, S
         download::download_with_progress(url, &file, |done, total| {
             if total > 0 {
                 let _ = tx.send(JobMsg::Progress(
-                    (i as f32 + done as f32 / total as f32) / 2.0,
+                    (i as f32 + done as f32 / total as f32) / VC_RUNTIMES.len() as f32,
                 ));
             }
         })?;
@@ -228,8 +221,8 @@ fn install_vc_runtimes(tx: &std::sync::mpsc::Sender<JobMsg>) -> Result<String, S
         }
     }
     Ok(if reboot {
-        "Visual C++ runtimes installed. Restart Windows before launching the Nameless Mod.".into()
+        "Visual C++ 2012 installed. Restart Windows before launching the Nameless Mod.".into()
     } else {
-        "Visual C++ runtimes installed. Try the Nameless Mod again.".into()
+        "Visual C++ 2012 installed. Try the Nameless Mod again.".into()
     })
 }
