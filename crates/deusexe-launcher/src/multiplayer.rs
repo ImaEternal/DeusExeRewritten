@@ -254,17 +254,23 @@ pub(crate) fn engine_support(engine: &str) -> Result<(), &'static str> {
 /// Makes a desktop shortcut that starts the game with `-localdata`, so its
 /// settings and saves stay in the game folder where this launcher edits them.
 #[cfg(windows)]
-pub(crate) fn create_shortcut(exe: &std::path::Path, name: &str, args: &str) -> Result<(), String> {
+pub(crate) fn create_shortcut(
+    exe: &std::path::Path,
+    name: &str,
+    args: &str,
+    icon: &std::path::Path,
+) -> Result<(), String> {
     use deusexe_modkit::download::quiet;
     let script = "$d=[Environment]::GetFolderPath('Desktop');\
         $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d ($env:DX_NAME+'.lnk')));\
-        $s.TargetPath=$env:DX_EXE;$s.Arguments=$env:DX_ARGS;\
+        $s.TargetPath=$env:DX_EXE;$s.Arguments=$env:DX_ARGS;$s.IconLocation=$env:DX_ICON+',0';\
         $s.WorkingDirectory=Split-Path $env:DX_EXE;$s.Save()";
     let output = quiet(&mut std::process::Command::new("powershell"))
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("DX_EXE", exe)
         .env("DX_NAME", name)
         .env("DX_ARGS", args)
+        .env("DX_ICON", icon)
         .output()
         .map_err(|e| format!("could not run PowerShell: {e}"))?;
     if output.status.success() {
@@ -279,6 +285,7 @@ pub(crate) fn create_shortcut(
     _exe: &std::path::Path,
     _name: &str,
     _args: &str,
+    _icon: &std::path::Path,
 ) -> Result<(), String> {
     Err("Desktop shortcuts are only made on Windows.".into())
 }

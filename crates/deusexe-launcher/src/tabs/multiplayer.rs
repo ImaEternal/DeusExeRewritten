@@ -94,6 +94,12 @@ impl App {
             .as_ref()
             .filter(|i| platform::is_steam_install(i))
             .and_then(|_| platform::steam_executable());
+        // The shortcut wears the game's icon, not Steam's.
+        let icon = self
+            .install
+            .as_ref()
+            .map(|i| i.launch_exe())
+            .unwrap_or_default();
         let exe = steam
             .clone()
             .or_else(|| self.install.as_ref().map(|i| i.launch_exe()));
@@ -138,10 +144,11 @@ impl App {
             }
             log(multiplayer::encode(&changes))?;
             let shortcut = match exe {
-                Some(exe) => multiplayer::create_shortcut(&exe, SHORTCUT, &args).map_or_else(
-                    |e| format!(" No shortcut: {e}"),
-                    |()| " Desktop shortcut made.".into(),
-                ),
+                Some(exe) => multiplayer::create_shortcut(&exe, SHORTCUT, &args, &icon)
+                    .map_or_else(
+                        |e| format!(" No shortcut: {e}"),
+                        |()| " Desktop shortcut made.".into(),
+                    ),
                 None => String::new(),
             };
             Ok(format!("Multiplayer is set up.{shortcut}"))

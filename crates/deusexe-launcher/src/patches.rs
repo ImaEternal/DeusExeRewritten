@@ -559,6 +559,50 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads the D3D9 renderer and DXMTL"]
+    fn live_multiplayer_patches_land_in_system_and_list_the_renderer() {
+        use deusexe_modkit::patch as store;
+        let root = std::env::temp_dir().join(format!("deusexe-live-mp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let system = root.join("game").join("System");
+        std::fs::create_dir_all(&system).unwrap();
+        for id in ["cwdohnal-d3d9", "dxmtl"] {
+            let p = PATCHES.iter().find(|p| p.id == id).unwrap();
+            let Source::Zip {
+                url,
+                sha256,
+                version,
+                folder,
+                dest,
+                ..
+            } = &p.source
+            else {
+                panic!("{id} is not a zip patch");
+            };
+            assert_eq!(*dest, "System");
+            store::install_url_archive(
+                url,
+                sha256,
+                folder,
+                &root.join("game").join(dest),
+                &root.join(id),
+                version,
+                |_, _| {},
+            )
+            .unwrap();
+        }
+        for file in ["D3D9Drv.dll", "D3D9Drv.int", "DXMTL152b1.u", "mPack1.u"] {
+            assert!(system.join(file).is_file(), "{file} missing from System");
+        }
+        let found = deusexe_core::renderers::discover(&system);
+        assert!(
+            found.iter().any(|r| r.class == "D3D9Drv.D3D9RenderDevice"),
+            "{found:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     #[ignore = "downloads every pinned patch (about 250 MB)"]
     fn live_every_pinned_patch_installs_and_removes() {
         use deusexe_modkit::patch as store;

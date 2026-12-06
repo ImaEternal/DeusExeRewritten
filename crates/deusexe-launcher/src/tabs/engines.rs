@@ -18,6 +18,7 @@ pub(crate) fn scan_engines(
 
 impl App {
     pub(crate) fn refresh_engines(&mut self) {
+        self.renderers = renderer_choices(&self.paths.system_dir, &self.settings.renderer);
         if let Some(install) = &self.install {
             self.borderless_ok = exe_supports_borderless(&install.executable);
         }

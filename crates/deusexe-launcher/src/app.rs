@@ -170,16 +170,7 @@ impl App {
             resolutions.sort_by_key(|(w, h)| (*w, *h));
         }
         let custom_resolution = !resolutions.contains(&(settings.res_x, settings.res_y));
-        let mut renderer_list = renderers::discover(&paths.system_dir);
-        if !renderer_list
-            .iter()
-            .any(|r| r.class.eq_ignore_ascii_case(&settings.renderer))
-        {
-            renderer_list.push(Renderer {
-                class: settings.renderer.clone(),
-                caption: settings.renderer.clone(),
-            });
-        }
+        let renderer_list = renderer_choices(&paths.system_dir, &settings.renderer);
 
         install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
@@ -638,4 +629,17 @@ impl App {
             }
         }
     }
+}
+
+/// Every renderer the game's `.int` files list, plus the one currently set,
+/// so a renderer installed later shows up and a configured one never vanishes.
+pub(crate) fn renderer_choices(system_dir: &Path, current: &str) -> Vec<Renderer> {
+    let mut list = renderers::discover(system_dir);
+    if !list.iter().any(|r| r.class.eq_ignore_ascii_case(current)) {
+        list.push(Renderer {
+            class: current.to_owned(),
+            caption: current.to_owned(),
+        });
+    }
+    list
 }
