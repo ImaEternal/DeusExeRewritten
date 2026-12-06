@@ -1126,13 +1126,12 @@ impl App {
                         }
                     }
                     ui.add_space(12.0);
-                    row(ui, "Save file/folder", |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.save_path_input)
-                                .desired_width(360.0)
-                                .hint_text("select a .dxs file or a slot folder"),
-                        );
-                    });
+                    ui.label(RichText::new("Save file/folder").color(DIM).size(11.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.save_path_input)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("select a .dxs file or a slot folder"),
+                    );
                     if ui.button("LOAD SELECTED SAVE").clicked() {
                         let path = PathBuf::from(self.save_path_input.trim());
                         self.profile = if path.is_dir() {
@@ -1212,7 +1211,9 @@ impl eframe::App for App {
         self.logo_texture.set(image, TextureOptions::LINEAR);
         self.player_time += dt;
         let female = self.profile.as_ref().is_some_and(|p| p.female);
-        let has_skin = self.profile.as_ref().is_some_and(|p| !p.skins.is_empty());
+        // JC's default skins live in the game class defaults, so any save
+        // identifies a textured pawn; only no save at all is a wireframe.
+        let has_skin = self.profile.is_some();
         let angle = std::f32::consts::PI + (self.player_time * 0.5).sin() * 0.45;
         let player_image = if has_skin {
             if female {
