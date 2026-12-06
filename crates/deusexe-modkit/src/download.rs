@@ -1088,6 +1088,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Installs every catalog entry in turn and reports its layout. Set
+    /// `ONLY=id1,id2` to limit it. Needs ~25 GB of transfer for the full set.
+    #[test]
+    #[ignore = "downloads the whole catalog from ModDB"]
+    fn live_all_catalog_mods() {
+        let only = std::env::var("ONLY").unwrap_or_default();
+        for entry in crate::catalog::MODS {
+            if !only.is_empty() && !only.split(',').any(|id| id == entry.id) {
+                continue;
+            }
+            let game = temp(&format!("all-{}", entry.id));
+            let folder = crate::catalog::folder_name(entry);
+            let start = std::time::Instant::now();
+            let result = match entry.download_id {
+                Some(id) => moddb_install(&game, &folder, id),
+                None => Err("no download id".into()),
+            };
+            match result {
+                Ok(path) => {
+                    let mut top: Vec<String> = std::fs::read_dir(&path)
+                        .unwrap()
+                        .flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect();
+                    top.sort();
+                    let ok = crate::mods::is_mod_dir(&path);
+                    println!(
+                        "REPORT {} | {} | mod_dir={ok} | {}s | {}",
+                        entry.id,
+                        entry.name,
+                        start.elapsed().as_secs(),
+                        top.join(", ")
+                    );
+                }
+                Err(error) => println!("REPORT {} | {} | ERROR {error}", entry.id, entry.name),
+            }
+            let _ = std::fs::remove_dir_all(&game);
+        }
+    }
+
     #[test]
     #[ignore = "downloads ~1.2 GB installer from ModDB"]
     fn live_nameless_content_update() {

@@ -132,7 +132,7 @@ mod tests {
             Some((def, &exe)),
         );
         assert_eq!(plan.program, exe);
-        assert_eq!(plan.args, ["--no-launcher", "/g"]);
+        assert_eq!(plan.args, ["/g"]);
         assert_eq!(plan.cwd, PathBuf::from("/e/DXEngine"));
     }
 

@@ -260,4 +260,45 @@ mod tests {
         assert_eq!(Manifest::read(&dir), Some(m));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    #[ignore = "downloads the three auto-install patches from GitHub"]
+    fn live_release_patches_round_trip() {
+        let cases: [(&str, fn(&str) -> bool); 3] = [
+            ("theastropath/DeusExeModern", |n| {
+                n.eq_ignore_ascii_case("deusexemodern.zip")
+            }),
+            ("dsgls/DXController", |n| {
+                let n = n.to_ascii_lowercase();
+                n.starts_with("dxcontroller") && n.ends_with(".zip")
+            }),
+            ("onnoj/DeusExEchelonRenderer", |n| {
+                let n = n.to_ascii_lowercase();
+                n.ends_with(".zip") && !n.contains("devtools")
+            }),
+        ];
+        for (repo, ok) in cases {
+            let root = scratch("live");
+            let game = root.join("System");
+            fs::create_dir_all(&game).unwrap();
+            fs::write(game.join("DeusEx.exe"), b"original").unwrap();
+            fs::write(game.join("DeusEx.u"), b"original").unwrap();
+            let m =
+                install_release(repo, false, &ok, &game, &root.join("backup"), |_, _| {}).unwrap();
+            println!(
+                "{repo} {}: +{} ~{}",
+                m.tag,
+                m.created.len(),
+                m.replaced.len()
+            );
+            uninstall(&game, &root.join("backup")).unwrap();
+            assert_eq!(fs::read(game.join("DeusEx.exe")).unwrap(), b"original");
+            assert_eq!(
+                fs::read_dir(&game).unwrap().count(),
+                2,
+                "{repo} left files behind"
+            );
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
 }

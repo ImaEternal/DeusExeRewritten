@@ -42,7 +42,9 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         prerelease: false,
         exe: "DXEngine.exe",
         asset_ok: |n| lower(n) == "dxengine-windows-x86_64.zip",
-        args: |root| vec!["--no-launcher".into(), path_arg(root)],
+        // No `--no-launcher`: that flag hides the engine's error window, which
+        // turned every start-up failure into a silent exit.
+        args: |root| vec![path_arg(root)],
         env: None,
     },
     EngineDef {
@@ -128,5 +130,39 @@ mod tests {
         assert!(rust("dxrust-14-windows.zip") && !rust("dxrust-14-android.apk"));
         let ode = def("opende").unwrap().asset_ok;
         assert!(ode("deusex-windows-1.0.5.zip") && !ode("deusex-1.0.5.flatpak"));
+    }
+
+    #[test]
+    #[ignore = "downloads every engine from GitHub"]
+    fn live_every_engine_installs_and_uninstalls() {
+        let root =
+            std::env::temp_dir().join(format!("deusexe-engines-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for def in ENGINES {
+            let got = engine_store::install_latest(
+                &root,
+                def.id,
+                def.repo,
+                def.prerelease,
+                &def.asset_ok,
+                def.exe,
+                |_, _| {},
+            );
+            match got {
+                Ok(i) => {
+                    println!(
+                        "ENGINE {} {} -> {}",
+                        def.id,
+                        i.tag,
+                        i.exe.strip_prefix(&root).unwrap().display()
+                    );
+                    assert_eq!(engine_store::installed(&root, def.id), Some(i));
+                    engine_store::uninstall(&root, def.id).unwrap();
+                    assert!(engine_store::installed(&root, def.id).is_none());
+                }
+                Err(error) => println!("ENGINE {} FAILED {error}", def.id),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
