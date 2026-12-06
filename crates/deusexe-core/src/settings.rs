@@ -49,7 +49,7 @@ impl Default for Settings {
             bit_depth: 32,
             auto_fov: true,
             fov: DEFAULT_FOV,
-            gui_scale: 0,
+            gui_scale: 1,
             subtitle_fix: false,
             renderer: DEFAULT_RENDERER.into(),
             detail_textures: true,
@@ -112,7 +112,7 @@ impl Settings {
                 .get_float(PLAYER_PAWN, "DesiredFOV")
                 .filter(|f| f.is_finite())
                 .unwrap_or(DEFAULT_FOV),
-            gui_scale: clamp_gui_scale(system.get_int(PROJECT, "GUIScalingFix").unwrap_or(0)),
+            gui_scale: clamp_gui_scale(system.get_int(PROJECT, "GUIScalingFix").unwrap_or(1)),
             subtitle_fix: system
                 .get_bool(PROJECT, "SubtitleFix")
                 .unwrap_or(d.subtitle_fix),
