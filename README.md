@@ -78,7 +78,7 @@ Pick what runs the game in the **Engines** tab. The launcher downloads the newes
 |---|---|
 | Original | The stock `DeusEx.exe`, or Kentie's Deus Exe if you installed it |
 | [DXEngine](https://github.com/JuggyMcNutty/DXEngine) | A Surreal Engine fork aimed at playing Deus Ex as the original does |
-| [DX Rust](https://github.com/Grissyelda/dx-rust) | A rewrite of Deus Ex in Rust and Bevy (pre-release) |
+| [DX Rust](https://github.com/Grissyelda/dx-rust) | A rewrite of Deus Ex in Rust and Bevy (pre-release, experimental, with a lot of AI involvement; use at your own discretion) |
 | [Surreal Engine](https://github.com/dpjudas/SurrealEngine) | A general Unreal Engine 1 reimplementation (nightly builds) |
 | [OpenDE](https://github.com/jarmitage99/OpenDE) | An open-source Deus Ex engine |
 

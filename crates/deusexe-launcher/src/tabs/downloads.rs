@@ -12,6 +12,14 @@ impl App {
                 .color(DIM)
                 .size(12.0),
             );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "Disclaimer: these mods are made by other people. Some may be outdated, deprecated or hard to install, and a download can fail or leave a mod that does not run on your setup. Use them at your own discretion.",
+                )
+                .color(AMBER)
+                .size(12.0),
+            );
             ui.add_space(6.0);
             let names: Vec<String> = self.mods.iter().map(|m| m.name.clone()).collect();
             egui::ScrollArea::vertical()

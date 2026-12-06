@@ -127,6 +127,11 @@ impl App {
                         detail.push_str(&format!("\nPROBLEM: {}", issues.join("; ")));
                     }
                 }
+                if def.id == "dxrust" {
+                    detail.push_str(
+                        "\nEXPERIMENTAL: this is an experimental Rust rewrite of the engine with a lot of AI involvement. Use at your own discretion.",
+                    );
+                }
                 let active = self.active_engine == def.id;
                 let confirm_key = format!("remove_{}", def.id);
                 let armed = self.confirm.as_deref() == Some(confirm_key.as_str());
