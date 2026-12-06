@@ -58,7 +58,7 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 
 **Install check.** Missing required game files show up before you launch.
 
-<p align="center"><img src="docs/screenshots/install-check.png" alt="Status lamps: unclean exit, missing 8 files" width="320"></p>
+<p align="center"><img src="docs/screenshots/install-check.png" alt="Status lamps: unclean exit, missing 8 files" width="260"></p>
 
 **The logo.** Electricity arcs from the centre ball of the spinning model.
 
