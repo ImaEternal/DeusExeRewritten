@@ -2,6 +2,27 @@ use crate::*;
 use deusexe_modkit::wrapper;
 
 impl App {
+    /// What draws the game: the chosen renderer, and dgVoodoo's output API
+    /// when it is installed and wraps that renderer.
+    pub(crate) fn render_summary(&self) -> String {
+        let class = &self.settings.renderer;
+        let api = deusexe_core::renderers::api_label(class);
+        let api = if api.is_empty() { class.as_str() } else { api };
+        let wrapped = matches!(api, "DX7" | "DX9")
+            && self
+                .system_dir()
+                .is_some_and(|s| wrapper::conf_path(&s).is_file());
+        if !wrapped {
+            return format!("RENDER {api}");
+        }
+        let out = match self.dgv_output.as_str() {
+            o if o.starts_with("d3d12") => "DX12",
+            "d3d11warp" => "DX11 WARP",
+            _ => "DX11",
+        };
+        format!("RENDER {api} > {out}")
+    }
+
     fn wrapper_dir(&self) -> PathBuf {
         self.engines_root.with_file_name("tools").join("dgvoodoo")
     }

@@ -114,6 +114,8 @@ impl eframe::App for App {
                         format!("MISSING {} FILES", issues.len())
                     };
                     lamp(ui, issues.is_empty(), &label).on_hover_text(issues.join("\n"));
+                    lamp(ui, true, &self.render_summary())
+                        .on_hover_text("The renderer the game uses; with dgVoodoo installed, the API it draws through.");
                     lamp(
                         ui,
                         !self.recovery,
