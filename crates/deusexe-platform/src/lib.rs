@@ -87,6 +87,38 @@ fn detect_in_dir(dir: &Path) -> Option<Install> {
     Install::new(root, Source::Explicit)
 }
 
+/// Steam installs need to be started by Steam, otherwise their DeusEx.exe
+/// prints "Failed to find Steam" and exits.
+pub fn is_steam_install(install: &Install) -> bool {
+    matches!(install.source, Source::Steam(_))
+        || install
+            .game_root
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains("steamapps")
+        || install.game_root.join("steam_appid.txt").is_file()
+}
+
+pub fn steam_executable() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("STEAM_EXE") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    for root in steam_roots() {
+        let candidate = root.join("steam.exe");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        let candidate = root.join("steam");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub fn discover(explicit: Option<&Path>) -> Option<Install> {
     if let Some(dir) = explicit {
         return Install::new(dir.to_path_buf(), Source::Explicit);

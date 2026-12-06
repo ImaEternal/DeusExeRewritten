@@ -393,12 +393,34 @@ impl App {
         };
         #[cfg(windows)]
         {
-            let mut command = std::process::Command::new(&install.executable);
-            command.current_dir(&install.system_dir);
-            if !self.settings.active_mod.is_empty() {
-                command.arg("-gamename").arg(&self.settings.active_mod);
-            }
-            match command.spawn() {
+            let steam = platform::is_steam_install(install);
+            let result = if steam {
+                let mut command = if let Some(steam_exe) = platform::steam_executable() {
+                    let mut command = std::process::Command::new(steam_exe);
+                    command.args(["-applaunch", platform::STEAM_APP_ID]);
+                    command
+                } else {
+                    let mut command = std::process::Command::new("cmd");
+                    command.args(["/C", "start", "", "steam://rungameid/6910"]);
+                    command
+                };
+                if !self.settings.active_mod.is_empty() {
+                    command.arg("-gamename").arg(&self.settings.active_mod);
+                }
+                command.spawn()
+            } else {
+                let mut command = std::process::Command::new(&install.executable);
+                command.current_dir(&install.system_dir);
+                if !self.settings.active_mod.is_empty() {
+                    command.arg("-gamename").arg(&self.settings.active_mod);
+                }
+                command.spawn()
+            };
+            match result {
+                Ok(_) if steam => {
+                    self.error = None;
+                    self.notice = Some("Starting Deus Ex through Steam.".into());
+                }
                 Ok(_) => {
                     self.error = None;
                     self.notice = Some("Game started.".into());
