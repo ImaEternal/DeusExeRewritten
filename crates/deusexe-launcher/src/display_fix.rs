@@ -25,7 +25,7 @@ pub(crate) fn set_dpi_aware(exe: &Path, on: bool) -> Result<(), String> {
     use std::process::Command;
     const KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
     let name = exe.display().to_string();
-    let existing = Command::new("reg")
+    let existing = deusexe_modkit::download::quiet(&mut Command::new("reg"))
         .args(["query", KEY, "/v", &name])
         .output()
         .ok()
@@ -40,10 +40,10 @@ pub(crate) fn set_dpi_aware(exe: &Path, on: bool) -> Result<(), String> {
         })
         .unwrap_or_default();
     let ok = match merge_flags(&existing, on) {
-        Some(value) => Command::new("reg")
+        Some(value) => deusexe_modkit::download::quiet(&mut Command::new("reg"))
             .args(["add", KEY, "/v", &name, "/t", "REG_SZ", "/d", &value, "/f"])
             .output(),
-        None => Command::new("reg")
+        None => deusexe_modkit::download::quiet(&mut Command::new("reg"))
             .args(["delete", KEY, "/v", &name, "/f"])
             .output(),
     };

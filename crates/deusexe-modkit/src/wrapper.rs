@@ -136,7 +136,8 @@ pub fn install_latest(
             };
             if let Some(target) = target {
                 let mut out = fs::File::create(stage.join(target)).map_err(|e| e.to_string())?;
-                std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+                crate::download::copy_limited(&mut entry, &mut out, &mut 64_000_000)
+                    .map_err(|e| e.to_string())?;
             }
         }
         if got != DLLS.len() || !stage.join("dgVoodoo.conf").is_file() {

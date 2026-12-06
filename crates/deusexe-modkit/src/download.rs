@@ -11,6 +11,36 @@ use std::time::Duration;
 
 use crate::mods;
 
+/// Keeps helper programs (7-Zip, reg) from opening a console window.
+pub fn quiet(command: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+/// Unpacked output of one archive may not exceed this many bytes.
+const MAX_UNPACKED: u64 = 24 * 1024 * 1024 * 1024;
+
+/// Copies `reader` into `writer`, charging the bytes against `left`.
+pub fn copy_limited(
+    reader: &mut (impl Read + ?Sized),
+    writer: &mut impl Write,
+    left: &mut u64,
+) -> std::io::Result<()> {
+    let copied = std::io::copy(
+        &mut Read::take(&mut *reader, left.saturating_add(1)),
+        writer,
+    )?;
+    if copied > *left {
+        return Err(std::io::Error::other("archive unpacks to too much data"));
+    }
+    *left -= copied;
+    Ok(())
+}
+
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DeusExeLauncher/0.1";
 const MAX_ARCHIVE: u64 = 4 * 1024 * 1024 * 1024;
 const MODDB: &str = "https://www.moddb.com";
@@ -518,7 +548,7 @@ fn extract_with_7z(installer: &Path, dest: &Path) -> Result<(), String> {
     if installer
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("rar"))
-        && std::process::Command::new("unrar")
+        && quiet(&mut std::process::Command::new("unrar"))
             .args(["x", "-o+", "-y"])
             .arg(installer)
             .arg(format!("{}/", dest.display()))
@@ -527,7 +557,7 @@ fn extract_with_7z(installer: &Path, dest: &Path) -> Result<(), String> {
     {
         return Ok(());
     }
-    let output = std::process::Command::new(&tool)
+    let output = quiet(&mut std::process::Command::new(&tool))
         .arg("x")
         .arg("-y")
         .arg(format!("-o{}", dest.display()))
@@ -814,6 +844,7 @@ fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     let mut zip =
         zip::ZipArchive::new(file).map_err(|e| format!("not a readable ZIP archive: {e}"))?;
 
+    let mut left = MAX_UNPACKED;
     for index in 0..zip.len() {
         let mut entry = zip
             .by_index(index)
@@ -830,12 +861,13 @@ fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let mut out = File::create(&out_path).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        copy_limited(&mut entry, &mut out, &mut left).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 fn extract_7z(archive: &Path, dest: &Path) -> Result<(), String> {
+    let mut left = MAX_UNPACKED;
     sevenz_rust::decompress_file_with_extract_fn(archive, dest, |entry, reader, _suggested| {
         if entry.name().is_empty() {
             return Ok(true);
@@ -852,7 +884,7 @@ fn extract_7z(archive: &Path, dest: &Path) -> Result<(), String> {
             std::fs::create_dir_all(parent)?;
         }
         let mut out = File::create(&out_path)?;
-        std::io::copy(reader, &mut out)?;
+        copy_limited(reader, &mut out, &mut left)?;
         Ok(true)
     })
     .map_err(|e| format!("could not extract 7z archive: {e}"))
@@ -1377,5 +1409,16 @@ mod rss_tests {
                 Err(error) => println!("{page} -> ERROR {error}"),
             }
         }
+    }
+
+    #[test]
+    fn copy_limited_stops_at_the_budget() {
+        let data = [7u8; 100];
+        let mut left = 100;
+        let mut out = Vec::new();
+        copy_limited(&mut &data[..], &mut out, &mut left).unwrap();
+        assert_eq!((out.len(), left), (100, 0));
+        let mut left = 99;
+        assert!(copy_limited(&mut &data[..], &mut Vec::new(), &mut left).is_err());
     }
 }

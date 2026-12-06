@@ -3,7 +3,6 @@
 //! was added and what was replaced.
 
 use std::fs::{self, File};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MAX_FILES: usize = 20_000;
@@ -107,6 +106,25 @@ pub fn install_url_zip(
     result
 }
 
+/// The name of another installed patch (a sibling backup folder) whose
+/// manifest lists `key`, if any.
+fn owned_by_other_patch(backup: &Path, key: &str) -> Option<String> {
+    let root = backup.parent()?;
+    fs::read_dir(root).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path == backup {
+            return None;
+        }
+        let manifest = Manifest::read(&path)?;
+        manifest
+            .created
+            .iter()
+            .chain(&manifest.replaced)
+            .any(|k| k == key)
+            .then(|| entry.file_name().to_string_lossy().into_owned())
+    })
+}
+
 /// Notes what is about to be written at `relative` under `dest`: copies the
 /// file it will replace into `backup/files`, records it in `manifest`, and
 /// returns the path to write.
@@ -118,6 +136,11 @@ fn prepare(
 ) -> Result<PathBuf, String> {
     let target = dest.join(relative);
     let key = relative.to_string_lossy().replace('\\', "/");
+    if let Some(other) = owned_by_other_patch(backup, &key) {
+        return Err(format!(
+            "{key} is already changed by another patch ({other}); remove that patch first"
+        ));
+    }
     if target.is_file() {
         let saved = backup.join("files").join(relative);
         if !saved.exists() {
@@ -185,6 +208,7 @@ pub fn install_zip_from(
     };
     let result = (|| -> Result<(), String> {
         let mut total = 0u64;
+        let mut left = MAX_BYTES;
         for index in 0..zip.len() {
             let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
             if entry.is_dir() {
@@ -207,7 +231,7 @@ pub fn install_zip_from(
             let target = prepare(dest, backup, &relative, &mut manifest)?;
             let mut out = File::create(&target)
                 .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
-            std::io::copy(&mut entry.by_ref().take(MAX_BYTES), &mut out)
+            crate::download::copy_limited(&mut entry, &mut out, &mut left)
                 .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
         }
         Ok(())
@@ -359,6 +383,22 @@ mod tests {
         m.write(&dir).unwrap();
         assert_eq!(Manifest::read(&dir), Some(m));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_patch_cannot_take_over_a_file_another_owns() {
+        let root = scratch("overlap");
+        let game = root.join("System");
+        fs::create_dir_all(&game).unwrap();
+        let zip = root.join("p.zip");
+        make_zip(&zip, &[("a.dll", b"one")]);
+        install_zip(&zip, &game, &root.join("patches").join("first"), "1").unwrap();
+        let second = install_zip(&zip, &game, &root.join("patches").join("second"), "1");
+        assert!(second.unwrap_err().contains("another patch"));
+        assert_eq!(fs::read(game.join("a.dll")).unwrap(), b"one");
+        uninstall(&game, &root.join("patches").join("first")).unwrap();
+        assert!(!game.join("a.dll").exists());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
