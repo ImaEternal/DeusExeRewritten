@@ -27,17 +27,35 @@ pub enum Source {
 }
 
 impl Install {
+    /// Opens an install from either the game root or its System directory.
+    pub fn open(path: &Path) -> Option<Self> {
+        let system = if path
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("System"))
+        {
+            path.to_path_buf()
+        } else {
+            path.join("System")
+        };
+        let root = system.parent()?.to_path_buf();
+        if !system.join("DeusEx.exe").is_file() {
+            return None;
+        }
+        Self::new(root, Source::Explicit)
+    }
+
     fn new(game_root: PathBuf, source: Source) -> Option<Self> {
         let system_dir = game_root.join("System");
         let executable = system_dir.join("DeusEx.exe");
         if !executable.is_file() {
             return None;
         }
+        let documents_dir = dirs::document_dir().unwrap_or_else(|| game_root.clone());
         Some(Self {
             game_root,
             system_dir,
             executable,
-            documents_dir: dirs::document_dir()?,
+            documents_dir,
             source,
         })
     }

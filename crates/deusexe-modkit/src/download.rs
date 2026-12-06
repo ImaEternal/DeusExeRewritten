@@ -111,6 +111,9 @@ pub fn download_with_progress(
     dest: &Path,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<String, String> {
+    if let Ok(Some(final_url)) = parallel_download(url, dest, &mut progress) {
+        return Ok(final_url);
+    }
     let response = ureq::get(url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "*/*")
@@ -251,6 +254,139 @@ pub fn latest_file_id(page_url: &str) -> Result<u32, String> {
         }
     }
     fallback.ok_or_else(|| format!("no downloads listed for {slug}"))
+}
+
+fn write_at(file: &std::fs::File, buffer: &[u8], offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.write_at(buffer, offset).map(|_| ())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        file.seek_write(buffer, offset).map(|_| ())
+    }
+}
+
+/// Four parallel HTTP range requests for large files. Returns Ok(None) when
+/// the server does not advertise ranges or anything fails, so the caller can
+/// fall back to a single stream.
+fn parallel_download(
+    url: &str,
+    dest: &Path,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<Option<String>, String> {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+
+    let agent = ureq::AgentBuilder::new().build();
+    let probe = agent
+        .get(url)
+        .set("User-Agent", USER_AGENT)
+        .set("Referer", "https://www.moddb.com/")
+        .set("Range", "bytes=0-0")
+        .timeout(Duration::from_secs(30))
+        .call()
+        .map_err(|e| format!("probe failed: {e}"))?;
+    if probe.status() != 206 {
+        return Ok(None);
+    }
+    let total = probe
+        .header("content-range")
+        .and_then(|v| v.rsplit('/').next())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let final_url = probe.get_url().to_owned();
+    drop(probe);
+    if total < 16 * 1024 * 1024 {
+        return Ok(None);
+    }
+
+    let file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
+    file.set_len(total).map_err(|e| e.to_string())?;
+    let file = Arc::new(file);
+    let done = Arc::new(AtomicU64::new(0));
+    let (tx, rx) = std::sync::mpsc::channel::<u64>();
+    let threads = 4u64;
+    let chunk = total / threads;
+
+    let mut handles = Vec::new();
+    for index in 0..threads {
+        let start = index * chunk;
+        let end = if index == threads - 1 {
+            total - 1
+        } else {
+            start + chunk - 1
+        };
+        let file = file.clone();
+        let done = done.clone();
+        let tx = tx.clone();
+        let agent = agent.clone();
+        let url = final_url.clone();
+        handles.push(std::thread::spawn(move || -> Result<(), String> {
+            let response = agent
+                .get(&url)
+                .set("User-Agent", USER_AGENT)
+                .set("Referer", "https://www.moddb.com/")
+                .set("Range", &format!("bytes={start}-{end}"))
+                .timeout(Duration::from_secs(600))
+                .call()
+                .map_err(|e| format!("range download failed: {e}"))?;
+            if response.status() != 206 {
+                return Err("server ignored range request".into());
+            }
+            let mut reader = response.into_reader();
+            let mut offset = start;
+            let mut buffer = [0u8; 64 * 1024];
+            loop {
+                let read =
+                    std::io::Read::read(&mut reader, &mut buffer).map_err(|e| e.to_string())?;
+                if read == 0 {
+                    break;
+                }
+                write_at(&file, &buffer[..read], offset).map_err(|e| e.to_string())?;
+                offset += read as u64;
+                done.fetch_add(read as u64, std::sync::atomic::Ordering::Relaxed);
+                let _ = tx.send(read as u64);
+            }
+            Ok(())
+        }));
+    }
+    drop(tx);
+
+    let mut received = 0u64;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(bytes) => {
+                received += bytes;
+                progress(received.min(total), total);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if handles.iter().all(|h| h.is_finished()) {
+                    while let Ok(bytes) = rx.try_recv() {
+                        received += bytes;
+                    }
+                    break;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    let mut failed = false;
+    for handle in handles {
+        match handle.join() {
+            Ok(Ok(())) => {}
+            _ => failed = true,
+        }
+    }
+    if failed {
+        let _ = std::fs::remove_file(dest);
+        return Ok(None);
+    }
+    progress(total, total);
+    Ok(Some(final_url))
 }
 
 pub fn format_for(url: &str) -> Format {

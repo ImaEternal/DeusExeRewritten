@@ -105,6 +105,9 @@ struct App {
     player_time: f32,
     background: TextureHandle,
     icon: Option<TextureHandle>,
+    options: Options,
+    config_path: PathBuf,
+    game_path_input: String,
 }
 
 impl App {
@@ -115,9 +118,24 @@ impl App {
             std::env::var_os(ENV_GAME_NAME),
         );
 
+        let config_path = dirs::config_dir()
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("DeusExe")
+            .join("launcher.ini");
+        let saved_install =
+            load_saved_game_dir(&config_path).and_then(|dir| platform::Install::open(&dir));
+
         let (system_dir, documents, install) = match std::env::var_os("DEUSEXE_SYSTEM_DIR") {
             Some(dir) => (PathBuf::from(dir), dirs::document_dir(), None),
-            None => match platform::detect_from_exe().or_else(|| platform::discover(None)) {
+            None => match platform::detect_from_exe()
+                .or(saved_install)
+                .or_else(|| platform::discover(None))
+            {
                 Some(install) => (
                     install.system_dir.clone(),
                     Some(install.documents_dir.clone()),
@@ -167,6 +185,10 @@ impl App {
 
         install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
+        let game_path_input = install
+            .as_ref()
+            .map(|i| i.game_root.display().to_string())
+            .unwrap_or_default();
         let tab = match std::env::var("DEUSEXE_TAB").as_deref() {
             Ok("profile") => Tab::Profile,
             Ok("mods") => Tab::Mods,
@@ -224,6 +246,67 @@ impl App {
             player_time: 0.0,
             background,
             icon,
+            options,
+            config_path,
+            game_path_input,
+        }
+    }
+
+    fn apply_game_dir(&mut self) {
+        let path = PathBuf::from(self.game_path_input.trim());
+        let Some(install) = platform::Install::open(&path) else {
+            self.error = Some(format!(
+                "'{}' is not a Deus Ex install (expected System\\DeusEx.exe).",
+                path.display()
+            ));
+            return;
+        };
+        self.paths = GamePaths::resolve(
+            &install.system_dir,
+            Some(&install.documents_dir),
+            &self.options,
+        );
+        self.game_root = install.game_root.clone();
+        self.settings = load_settings(&self.paths);
+        self.mode = if self.settings.borderless {
+            Mode::Borderless
+        } else if self.settings.fullscreen {
+            Mode::Fullscreen
+        } else {
+            Mode::Windowed
+        };
+        self.game_path_input = install.game_root.display().to_string();
+        self.install = Some(install);
+        self.refresh_mods();
+        self.refresh_data_dirs();
+        self.profile = save::latest(&self.paths.data_dir_or_game_root().join("Save"));
+        if let Err(error) = save_launcher_dir(&self.config_path, &self.game_root) {
+            self.error = Some(format!("Game found, but could not save it: {error}"));
+        } else {
+            self.notice = Some(format!("Using game folder {}.", self.game_root.display()));
+            self.error = None;
+        }
+    }
+
+    fn locate_ui(&mut self, ui: &mut Ui) {
+        let mut apply = false;
+        panel(ui, "GAME INSTALLATION", |ui| {
+            ui.label(
+                RichText::new(
+                    "Point this at the folder containing System\\DeusEx.exe. Steam is optional.",
+                )
+                .color(DIM)
+                .size(11.0),
+            );
+            row(ui, "Game folder", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.game_path_input).desired_width(460.0));
+                if ui.button("USE THIS FOLDER").clicked() {
+                    apply = true;
+                }
+            });
+        });
+        if apply {
+            self.apply_game_dir();
         }
     }
 
@@ -1062,6 +1145,10 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(22, 16)))
             .show(ctx, |ui| {
+                if self.install.is_none() {
+                    self.locate_ui(ui);
+                    ui.add_space(8.0);
+                }
                 self.header(ui);
                 ui.add_space(10.0);
                 self.status_ui(ui);
@@ -1553,6 +1640,18 @@ fn mod_executable(dir: &Path) -> Option<PathBuf> {
         .collect();
     found.sort();
     found.into_iter().next()
+}
+
+fn load_saved_game_dir(path: &Path) -> Option<PathBuf> {
+    let ini = read_ini(path)?;
+    let value = ini.get("Launcher", "GameDir")?;
+    (!value.trim().is_empty()).then(|| PathBuf::from(value.trim()))
+}
+
+fn save_launcher_dir(path: &Path, game_root: &Path) -> std::io::Result<()> {
+    let mut ini = read_ini(path).unwrap_or_default();
+    ini.set("Launcher", "GameDir", &game_root.display().to_string());
+    write_ini(path, &ini)
 }
 
 fn load_settings(paths: &GamePaths) -> Settings {
