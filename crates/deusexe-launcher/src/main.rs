@@ -940,45 +940,72 @@ impl App {
             egui::ScrollArea::vertical()
                 .max_height(520.0)
                 .show(ui, |ui| {
-                    for entry in catalog::MODS {
-                        let installed = catalog::installed_name(entry, &names);
-                        ui.add_space(4.0);
-                        egui::Frame::new()
-                            .fill(PANEL_2)
-                            .stroke(Stroke::new(1.0f32, LINE))
-                            .inner_margin(egui::Margin::same(12))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(RichText::new(entry.name).strong().size(15.0));
-                                        ui.label(RichText::new(entry.blurb).color(DIM).size(12.0));
-                                        ui.label(
-                                            RichText::new(entry.note).color(DIM).size(9.0).strong(),
-                                        );
-                                    });
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if let Some(installed) = &installed {
-                                            if self
-                                                .settings
-                                                .active_mod
-                                                .eq_ignore_ascii_case(installed)
-                                            {
-                                                ui.label(
-                                                    RichText::new("ACTIVE").color(GREEN).size(10.0),
-                                                );
-                                            } else if ui.button("ACTIVATE").clicked() {
-                                                activate = Some(installed.clone());
-                                            }
-                                        } else if entry.automatic {
-                                            if ui.button("INSTALL").clicked() {
-                                                let game_root = self.game_root.clone();
-                                                let folder = catalog::folder_name(entry);
-                                                let name = entry.name.to_owned();
-                                                let page = entry.page;
-                                                let id = entry.download_id;
-                                                self.start_job(
+                    for category in catalog::Category::ALL {
+                        if !catalog::MODS.iter().any(|entry| entry.category == category) {
+                            continue;
+                        }
+                        ui.add_space(14.0);
+                        ui.label(
+                            RichText::new(category.title())
+                                .color(AMBER)
+                                .size(10.0)
+                                .strong(),
+                        );
+                        ui.separator();
+                        for entry in catalog::MODS
+                            .iter()
+                            .filter(|entry| entry.category == category)
+                        {
+                            let installed = catalog::installed_name(entry, &names);
+                            ui.add_space(4.0);
+                            egui::Frame::new()
+                                .fill(PANEL_2)
+                                .stroke(Stroke::new(1.0f32, LINE))
+                                .inner_margin(egui::Margin::same(12))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(entry.name).strong().size(15.0));
+                                            ui.label(
+                                                RichText::new(entry.blurb).color(DIM).size(12.0),
+                                            );
+                                            ui.label(
+                                                RichText::new(entry.note)
+                                                    .color(DIM)
+                                                    .size(9.0)
+                                                    .strong(),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                if let Some(installed) = &installed {
+                                                    if self
+                                                        .settings
+                                                        .active_mod
+                                                        .eq_ignore_ascii_case(installed)
+                                                    {
+                                                        ui.label(
+                                                            RichText::new("ACTIVE")
+                                                                .color(GREEN)
+                                                                .size(10.0),
+                                                        );
+                                                    } else if ui.button("ACTIVATE").clicked() {
+                                                        activate = Some(installed.clone());
+                                                    }
+                                                } else if entry.automatic {
+                                                    if ui.button("INSTALL").clicked() {
+                                                        let game_root = self.game_root.clone();
+                                                        let folder = catalog::folder_name(entry);
+                                                        let name = entry.name.to_owned();
+                                                        let page = entry.page;
+                                                        let id = entry.download_id;
+                                                        self.start_job(
                                                     format!("Installing {name}…"),
                                                     move |tx| {
+                                                        // Curated ids are verified stable
+                                                        // releases; resolve RSS only when the
+                                                        // catalog has no id.
                                                         let file_id = match id {
                                                             Some(id) => id,
                                                             None => download::latest_file_id(page)?,
@@ -1006,14 +1033,20 @@ impl App {
                                                         })
                                                     },
                                                 );
-                                            }
-                                        } else {
-                                            ui.label(RichText::new("MANUAL").color(DIM).size(10.0));
-                                        }
-                                        ui.hyperlink_to("MODDB", entry.page);
+                                                    }
+                                                } else {
+                                                    ui.label(
+                                                        RichText::new("MANUAL")
+                                                            .color(DIM)
+                                                            .size(10.0),
+                                                    );
+                                                }
+                                                ui.hyperlink_to("MODDB", entry.page);
+                                            },
+                                        );
                                     });
                                 });
-                            });
+                        }
                     }
                 });
         });

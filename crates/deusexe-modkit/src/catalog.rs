@@ -1,5 +1,34 @@
 //! Curated popular Deus Ex mods with their ModDB pages.
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Category {
+    TotalConversion,
+    Campaign,
+    Gameplay,
+    GameFixes,
+    Cosmetics,
+}
+
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::TotalConversion,
+        Category::Campaign,
+        Category::Gameplay,
+        Category::GameFixes,
+        Category::Cosmetics,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Category::TotalConversion => "TOTAL CONVERSIONS",
+            Category::Campaign => "CAMPAIGN MODS",
+            Category::Gameplay => "GAMEPLAY OVERHAULS",
+            Category::GameFixes => "GAME FIXES",
+            Category::Cosmetics => "COSMETICS",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModEntry {
     pub id: &'static str,
@@ -11,6 +40,7 @@ pub struct ModEntry {
     /// False for installers and sky-sized downloads that must be handled by hand.
     pub automatic: bool,
     pub note: &'static str,
+    pub category: Category,
 }
 
 pub const MODS: &[ModEntry] = &[
@@ -22,6 +52,7 @@ pub const MODS: &[ModEntry] = &[
         download_id: Some(124938),
         automatic: true,
         note: "2 GB NSIS installer",
+        category: Category::Gameplay,
     },
     ModEntry {
         id: "revision",
@@ -30,16 +61,18 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/deus-ex-revision",
         download_id: Some(91726),
         automatic: true,
-        note: "3.3 GB WIM content package",
+        note: "3.1 GB ZIP · ModDB 1.6.3, Steam 1.7.5",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "nameless",
         name: "The Nameless Mod",
         blurb: "A huge, fully voiced total conversion set inside a Deus Ex fan forum.",
         page: "https://www.moddb.com/mods/the-nameless-mod",
-        download_id: Some(257283),
+        download_id: Some(298128),
         automatic: true,
-        note: "NSIS installer",
+        note: "1.22 GB installer · 2.0 content update",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "malkavian",
@@ -48,7 +81,8 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/malkavian-mod",
         download_id: Some(179060),
         automatic: true,
-        note: "ZIP archive",
+        note: "19 MB ZIP · beta",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "zodiac",
@@ -57,7 +91,8 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/zodiac",
         download_id: Some(2710),
         automatic: true,
-        note: "ZIP archive",
+        note: "62 MB ZIP",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "carone",
@@ -66,16 +101,18 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/hotel-carone",
         download_id: Some(87693),
         automatic: true,
-        note: "ZIP archive",
+        note: "28 MB ZIP",
+        category: Category::Campaign,
     },
     ModEntry {
         id: "transcended",
         name: "Deus Ex Transcended",
         blurb: "Mechanics and balance overhaul that keeps the original campaign.",
         page: "https://www.moddb.com/mods/deus-ex-transcended",
-        download_id: Some(204279),
+        download_id: Some(298005),
         automatic: true,
         note: "RAR archive",
+        category: Category::Gameplay,
     },
     ModEntry {
         id: "layd",
@@ -85,6 +122,7 @@ pub const MODS: &[ModEntry] = &[
         download_id: Some(224391),
         automatic: true,
         note: "ZIP archive",
+        category: Category::Campaign,
     },
     ModEntry {
         id: "2027",
@@ -93,61 +131,58 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/2027",
         download_id: Some(36637),
         automatic: true,
-        note: "Inno Setup installer",
+        note: "291 MB installer",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "redsun",
         name: "Redsun 2020",
         blurb: "Total conversion set in Japan with a new campaign and weapons.",
         page: "https://www.moddb.com/mods/redsun-2020",
-        download_id: None,
+        download_id: Some(265481),
         automatic: true,
-        note: "RSS latest release",
+        note: "168 MB setup · 4.1",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "cassandra",
         name: "The Cassandra Project",
         blurb: "Classic spy-themed demo with realistic weapons and new levels.",
         page: "https://www.moddb.com/mods/the-cassandra-project",
-        download_id: None,
+        download_id: Some(15449),
         automatic: true,
-        note: "RSS latest release",
+        note: "24 MB installer · demo",
+        category: Category::Campaign,
     },
     ModEntry {
         id: "terminus",
         name: "Terminus Machina",
         blurb: "Hard post-apocalyptic total conversion with crafting and new skills.",
         page: "https://www.moddb.com/mods/terminus-machina",
-        download_id: None,
+        download_id: Some(95090),
         automatic: true,
-        note: "RSS latest release",
-    },
-    ModEntry {
-        id: "hatchet",
-        name: "Hatchet",
-        blurb: "Heavy-duty conversion mod with its own campaign.",
-        page: "https://www.moddb.com/mods/hatchet",
-        download_id: None,
-        automatic: true,
-        note: "RSS latest release",
+        note: "331 MB ZIP · 2.0",
+        category: Category::TotalConversion,
     },
     ModEntry {
         id: "augmentique",
         name: "Augmentique",
-        blurb: "Unlock and equip outfits for male and female JC.",
+        blurb: "Unlock and equip 80+ outfits for male and female JC.",
         page: "https://www.moddb.com/mods/augmentique",
-        download_id: None,
+        download_id: Some(291517),
         automatic: true,
         note: "RSS latest release",
+        category: Category::Cosmetics,
     },
     ModEntry {
         id: "biomod",
         name: "BioMod",
-        blurb: "Shifter-based gameplay overhaul with automatic augmentations.",
+        blurb: "Shifter-based overhaul with pickpocketing, ledge grab and autosave.",
         page: "https://www.moddb.com/mods/biomod",
-        download_id: None,
+        download_id: Some(87014),
         automatic: true,
         note: "RSS latest release",
+        category: Category::Gameplay,
     },
     ModEntry {
         id: "nihilum",
@@ -156,7 +191,178 @@ pub const MODS: &[ModEntry] = &[
         page: "https://www.moddb.com/mods/nihilum",
         download_id: Some(223958),
         automatic: true,
-        note: "7z SFX + NSIS installer",
+        note: "464 MB 7z · 1.2",
+        category: Category::Campaign,
+    },
+    ModEntry {
+        id: "community-update",
+        name: "Deus Ex Community Update",
+        blurb: "Community bugfix and modernization package: engine fixes, patch 1.112fm, translations and optional submods.",
+        page: "https://www.moddb.com/mods/deus-ex-community-update",
+        download_id: Some(247485),
+        automatic: true,
+        note: "1.4 GB installer",
+        category: Category::GameFixes,
+    },
+    ModEntry {
+        id: "lipsync",
+        name: "JC Lip Sync Fix",
+        blurb: "Repairs broken NPC facial lip-sync during conversations.",
+        page: "https://www.moddb.com/mods/joe-wintergreens-deus-ex-lipsync-mod",
+        download_id: Some(219069),
+        automatic: true,
+        note: "1.5 MB ZIP",
+        category: Category::GameFixes,
+    },
+    ModEntry {
+        id: "new-vision",
+        name: "New Vision",
+        blurb: "High-resolution world, character and item texture restoration.",
+        page: "https://www.moddb.com/mods/new-vision",
+        download_id: Some(236176),
+        automatic: true,
+        note: "1 GB RAR · DXT 1.0",
+        category: Category::Cosmetics,
+    },
+    ModEntry {
+        id: "hdtp",
+        name: "Project HDTP",
+        blurb: "High-definition character, weapon and prop models with textures.",
+        page: "https://www.moddb.com/mods/project-hdtp",
+        download_id: Some(92337),
+        automatic: true,
+        note: "220 MB installer · beta 3",
+        category: Category::Cosmetics,
+    },
+    ModEntry {
+        id: "shifter",
+        name: "Shifter",
+        blurb: "Vanilla-plus overhaul: alt-fires, new augmentations, restored content and bugfixes.",
+        page: "https://www.moddb.com/mods/shifter1",
+        download_id: Some(58222),
+        automatic: true,
+        note: "1.8 MB ZIP",
+        category: Category::Gameplay,
+    },
+    ModEntry {
+        id: "vmd",
+        name: "Vanilla? Madder. (VMD)",
+        blurb: "Vanilla-plus RPG overhaul: skill trees, hunger and stress, QOL; layers under other mods.",
+        page: "https://www.moddb.com/mods/vanilla-madder",
+        download_id: Some(309387),
+        automatic: true,
+        note: "2.3 GB ZIP · phase 2.0O",
+        category: Category::Gameplay,
+    },
+    ModEntry {
+        id: "palimpsest",
+        name: "Palimpsest",
+        blurb: "Liminal-space exploration mod with an eerie campaign and almost no combat.",
+        page: "https://www.moddb.com/mods/palimpsest",
+        download_id: Some(319669),
+        automatic: true,
+        note: "185 MB installer · 1.0.4",
+        category: Category::Campaign,
+    },
+    ModEntry {
+        id: "machine-god",
+        name: "Deus Ex: Machine God",
+        blurb: "Large new campaign total conversion, currently in public testing.",
+        page: "https://www.moddb.com/mods/deus-ex-machine-god",
+        download_id: Some(313570),
+        automatic: true,
+        note: "486 MB ZIP · build 0.8.3 test",
+        category: Category::TotalConversion,
+    },
+    ModEntry {
+        id: "engalus",
+        name: "Engalus",
+        blurb: "Full fan campaign total conversion released after years of development.",
+        page: "https://www.moddb.com/mods/engalus",
+        download_id: Some(282995),
+        automatic: true,
+        note: "66 MB ZIP",
+        category: Category::TotalConversion,
+    },
+    ModEntry {
+        id: "burden",
+        name: "Burden of 80 Proof",
+        blurb: "Cult oddball campaign with new maps, jokes and custom content.",
+        page: "https://www.moddb.com/mods/burden-of-80-proof",
+        download_id: Some(7100),
+        automatic: true,
+        note: "41 MB installer · 2.0",
+        category: Category::TotalConversion,
+    },
+    ModEntry {
+        id: "der-zeit-mann",
+        name: "Der Zeit Mann",
+        blurb: "German time-travel campaign mod, small and complete.",
+        page: "https://www.moddb.com/mods/der-zeit-mann",
+        download_id: Some(20133),
+        automatic: true,
+        note: "7.7 MB installer",
+        category: Category::Campaign,
+    },
+    ModEntry {
+        id: "second-revision",
+        name: "Second Revision",
+        blurb: "DX12 renderer with FSR/DLSS/XeSS, ray tracing and dynamic shadows.",
+        page: "https://www.moddb.com/mods/second-revision",
+        download_id: Some(321587),
+        automatic: true,
+        note: "225 MB ZIP · 0.3.0",
+        category: Category::GameFixes,
+    },
+    ModEntry {
+        id: "purist",
+        name: "The Purist Mod",
+        blurb: "Bug and visual fixes that keep the original vanilla style.",
+        page: "https://www.moddb.com/mods/the-purist-mod",
+        download_id: Some(313580),
+        automatic: true,
+        note: "67 MB ZIP · 1.3",
+        category: Category::GameFixes,
+    },
+    ModEntry {
+        id: "gmdx-ae",
+        name: "GMDX: Augmented Edition",
+        blurb: "Actively maintained GMDX fork with rebalanced AI, augmentations and DXVK fixes.",
+        page: "https://www.moddb.com/mods/give-me-deus-ex-augmented-edition",
+        download_id: Some(308769),
+        automatic: true,
+        note: "1.2 full release + hotfix",
+        category: Category::Gameplay,
+    },
+    ModEntry {
+        id: "randomizer",
+        name: "Deus Ex Randomizer",
+        blurb: "Shuffles items, weapons, augmentations, doors and maps every run.",
+        page: "https://www.moddb.com/mods/deus-ex-randomizer",
+        download_id: Some(309075),
+        automatic: true,
+        note: "75 MB installer · 3.7.1",
+        category: Category::Gameplay,
+    },
+    ModEntry {
+        id: "helios",
+        name: "Helios Texture Overhaul",
+        blurb: "All-in-one high-resolution texture overhaul package.",
+        page: "https://www.moddb.com/mods/helios-texture-overhaul",
+        download_id: Some(216800),
+        automatic: true,
+        note: "2.3 GB 7z · HTO 2.0",
+        category: Category::Cosmetics,
+    },
+    ModEntry {
+        id: "gore",
+        name: "Deus Ex Gore Mod",
+        blurb: "Adds dismemberment and blood effects.",
+        page: "https://www.moddb.com/mods/deus-ex-gore-mod",
+        download_id: Some(47748),
+        automatic: true,
+        note: "1.3 MB RAR · 2.0",
+        category: Category::Cosmetics,
     },
 ];
 
@@ -191,6 +397,13 @@ pub fn installed_name(entry: &ModEntry, installed: &[String]) -> Option<String> 
         "layd" => "denton",
         "carone" => "carone",
         "nameless" => "nameless",
+        "vmd" => "vanilla",
+        "community-update" => "community",
+        "lipsync" => "lipsync",
+        "new-vision" => "vision",
+        "hdtp" => "hdtp",
+        "machine-god" => "machine",
+        "der-zeit-mann" => "zeit",
         _ => entry.id,
     };
     installed
@@ -248,5 +461,31 @@ mod tests {
             Some("LayD_Denton")
         );
         assert_eq!(installed_name(by_id("zodiac").unwrap(), &installed), None);
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+
+    #[test]
+    fn every_category_has_an_entry() {
+        for category in Category::ALL {
+            assert!(
+                MODS.iter().any(|entry| entry.category == category),
+                "{category:?} has no mods"
+            );
+        }
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        for (index, entry) in MODS.iter().enumerate() {
+            assert!(
+                !MODS[index + 1..].iter().any(|other| other.id == entry.id),
+                "duplicate id {}",
+                entry.id
+            );
+        }
     }
 }

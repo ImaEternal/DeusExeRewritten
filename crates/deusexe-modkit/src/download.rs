@@ -211,6 +211,7 @@ pub fn latest_file_id(page_url: &str) -> Result<u32, String> {
     let feed = format!("https://rss.moddb.com/mods/{slug}/downloads/feed/rss.xml");
     let xml = fetch_text(&feed)?;
     let mut fallback = None;
+    let mut chosen = None;
     for item in xml.split("<item>").skip(1) {
         let Some(end) = item.find("</item>") else {
             continue;
@@ -248,12 +249,27 @@ pub fn latest_file_id(page_url: &str) -> Result<u32, String> {
         let discouraged = title.contains("patch")
             || title.contains("update")
             || title.contains("demo")
-            || title.contains("sdk");
+            || title.contains("sdk")
+            || title.contains("beta")
+            || title.contains("test")
+            || title.contains("alpha")
+            || title.contains("hotfix")
+            || title.contains("shader")
+            || title.contains("torrent")
+            || title.contains("voiceover")
+            || title.contains("voice over")
+            || title.contains("language")
+            || title.contains("russian");
         if preferred && !discouraged {
             return Ok(id);
         }
+        if !discouraged {
+            chosen.get_or_insert(id);
+        }
     }
-    fallback.ok_or_else(|| format!("no downloads listed for {slug}"))
+    chosen
+        .or(fallback)
+        .ok_or_else(|| format!("no downloads listed for {slug}"))
 }
 
 fn write_at(file: &std::fs::File, buffer: &[u8], offset: u64) -> std::io::Result<()> {
@@ -1085,5 +1101,23 @@ mod rss_tests {
         let id = latest_file_id("https://www.moddb.com/mods/augmentique").unwrap();
         println!("augmentique latest file id: {id}");
         assert!(id > 0);
+    }
+
+    #[test]
+    #[ignore = "network: resolves ModDB RSS releases"]
+    fn live_catalog_choices() {
+        for page in [
+            "https://www.moddb.com/mods/vanilla-madder",
+            "https://www.moddb.com/mods/give-me-deus-ex-augmented-edition",
+            "https://www.moddb.com/mods/gmdx",
+            "https://www.moddb.com/mods/deus-ex-revision",
+            "https://www.moddb.com/mods/deus-ex-community-update",
+            "https://www.moddb.com/mods/new-vision",
+        ] {
+            match latest_file_id(page) {
+                Ok(id) => println!("{page} -> {id}"),
+                Err(error) => println!("{page} -> ERROR {error}"),
+            }
+        }
     }
 }
