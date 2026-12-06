@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod model;
+mod save;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -22,21 +23,26 @@ use model::Mesh;
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 const HERO: &[u8] = include_bytes!("../assets/hero.jpg");
 const LOGO_JSON: &str = include_str!("../assets/dxlogo/geometry.json");
+const RAJDHANI: &[u8] = include_bytes!("../assets/fonts/Rajdhani-Medium.ttf");
+const RAJDHANI_BOLD: &[u8] = include_bytes!("../assets/fonts/Rajdhani-SemiBold.ttf");
+const CHAKRA: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Medium.ttf");
+const ORBITRON: &[u8] = include_bytes!("../assets/fonts/Orbitron[wght].ttf");
 
-const BG: Color32 = Color32::from_rgb(5, 8, 13);
-const PANEL: Color32 = Color32::from_rgb(10, 18, 27);
-const PANEL_2: Color32 = Color32::from_rgb(14, 25, 37);
-const LINE: Color32 = Color32::from_rgb(38, 68, 92);
-const TEXT: Color32 = Color32::from_rgb(199, 214, 226);
-const DIM: Color32 = Color32::from_rgb(124, 147, 166);
-const CYAN: Color32 = Color32::from_rgb(88, 200, 232);
-const AMBER: Color32 = Color32::from_rgb(232, 180, 90);
-const GREEN: Color32 = Color32::from_rgb(121, 214, 154);
-const RED: Color32 = Color32::from_rgb(224, 108, 108);
+const BG: Color32 = Color32::from_rgb(5, 9, 14);
+const PANEL: Color32 = Color32::from_rgb(13, 22, 30);
+const PANEL_2: Color32 = Color32::from_rgb(17, 29, 39);
+const LINE: Color32 = Color32::from_rgb(44, 74, 94);
+const TEXT: Color32 = Color32::from_rgb(195, 209, 220);
+const DIM: Color32 = Color32::from_rgb(120, 142, 158);
+const CYAN: Color32 = Color32::from_rgb(111, 183, 212);
+const AMBER: Color32 = Color32::from_rgb(216, 163, 74);
+const GREEN: Color32 = Color32::from_rgb(127, 191, 152);
+const RED: Color32 = Color32::from_rgb(207, 107, 107);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Settings,
+    Profile,
     Mods,
     DataDirs,
     Downloads,
@@ -79,6 +85,7 @@ struct App {
     archive_path: String,
     pending_remove: Option<String>,
     job: Option<Job>,
+    profile: Option<save::SaveProfile>,
     logo: Mesh,
     logo_texture: TextureHandle,
     logo_time: f32,
@@ -144,13 +151,16 @@ impl App {
             });
         }
 
+        install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
         let tab = match std::env::var("DEUSEXE_TAB").as_deref() {
+            Ok("profile") => Tab::Profile,
             Ok("mods") => Tab::Mods,
             Ok("data") | Ok("datadirs") => Tab::DataDirs,
             Ok("downloads") => Tab::Downloads,
             _ => Tab::Settings,
         };
+        let profile = save::latest(&paths.data_dir_or_game_root().join("Save"));
         let logo = Mesh::from_json(LOGO_JSON);
         let logo_texture =
             cc.egui_ctx
@@ -177,6 +187,7 @@ impl App {
             archive_path: String::new(),
             pending_remove: None,
             job: None,
+            profile,
             logo,
             logo_texture,
             logo_time: 0.0,
@@ -306,6 +317,7 @@ impl App {
                 ui.label(
                     RichText::new(match self.tab {
                         Tab::Settings => "Configuration",
+                        Tab::Profile => "Profile",
                         Tab::Mods => "Mods",
                         Tab::DataDirs => "Data directories",
                         Tab::Downloads => "Downloader",
@@ -317,6 +329,7 @@ impl App {
                 ui.label(
                     RichText::new(match self.tab {
                         Tab::Settings => "Every option from the original Deus Exe, native.",
+                        Tab::Profile => "Newest save, character and stats.",
                         Tab::Mods => "Installed mods, active mod and archive installs.",
                         Tab::DataDirs => "Package search paths and .int overrides.",
                         Tab::Downloads => "Popular ModDB releases, installed automatically.",
@@ -360,6 +373,7 @@ impl App {
             row(ui, "Resolution", |ui| {
                 let current = format!("{}x{}", self.settings.res_x, self.settings.res_y);
                 egui::ComboBox::from_id_salt("resolution")
+                    .width(230.0)
                     .selected_text(if self.custom_resolution {
                         "Custom".to_owned()
                     } else {
@@ -407,6 +421,7 @@ impl App {
             });
             row(ui, "GUI scale", |ui| {
                 egui::ComboBox::from_id_salt("gui_scale")
+                    .width(230.0)
                     .selected_text(if self.settings.gui_scale == 0 {
                         "Off".to_owned()
                     } else {
@@ -425,6 +440,7 @@ impl App {
             });
             row(ui, "Renderer", |ui| {
                 egui::ComboBox::from_id_salt("renderer")
+                    .width(330.0)
                     .selected_text(&self.settings.renderer)
                     .show_ui(ui, |ui| {
                         for renderer in &self.renderers {
@@ -749,6 +765,90 @@ impl App {
         });
     }
 
+    fn profile_ui(&mut self, ui: &mut Ui) {
+        panel(ui, "PLAYER PROFILE", |ui| {
+            let mut refresh = false;
+            match &self.profile {
+                Some(profile) => {
+                    ui.label(
+                        RichText::new(
+                            profile
+                                .character
+                                .clone()
+                                .unwrap_or_else(|| "Unknown character".to_owned()),
+                        )
+                        .size(22.0)
+                        .font(FontId::new(22.0, egui::FontFamily::Name("heading".into())))
+                        .color(Color32::WHITE),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  ·  latest save  ·  {}",
+                            profile
+                                .path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("save"),
+                            deusexe_core::crashfmt::timestamp(profile.modified)
+                        ))
+                        .size(10.0)
+                        .color(DIM),
+                    );
+                    ui.add_space(8.0);
+                    if profile.stats.is_empty() {
+                        ui.label(
+                            RichText::new("No readable stats in this save yet.")
+                                .color(DIM)
+                                .size(11.0),
+                        );
+                    } else {
+                        egui::Grid::new("profile_stats")
+                            .num_columns(4)
+                            .spacing([26.0, 8.0])
+                            .show(ui, |ui| {
+                                for (index, (key, value)) in profile.stats.iter().enumerate() {
+                                    ui.label(RichText::new(key).color(DIM).size(11.0));
+                                    ui.label(RichText::new(value).color(TEXT).size(12.0));
+                                    if index % 2 == 1 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                    }
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "3D character preview will appear once the engine hook exports the pawn mesh.",
+                        )
+                        .color(DIM)
+                        .size(10.0)
+                        .italics(),
+                    );
+                }
+                None => {
+                    ui.label(RichText::new("No save file found.").color(DIM));
+                    ui.label(
+                        RichText::new(
+                            self.paths
+                                .data_dir_or_game_root()
+                                .join("Save")
+                                .display()
+                                .to_string(),
+                        )
+                        .size(10.0)
+                        .color(DIM),
+                    );
+                }
+            }
+            if ui.button("REFRESH PROFILE").clicked() {
+                refresh = true;
+            }
+            if refresh {
+                self.profile = save::latest(&self.paths.data_dir_or_game_root().join("Save"));
+            }
+        });
+    }
+
     fn status_ui(&mut self, ui: &mut Ui) {
         if let Some(job) = &self.job {
             ui.horizontal(|ui| {
@@ -769,7 +869,8 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.logo_time += dt;
-        let image = self.logo.render(self.logo_time * 0.6, 460, 230);
+        let spin = (self.logo_time * 0.7).sin() * 0.55;
+        let image = self.logo.render(spin, 460, 230);
         self.logo_texture.set(image, TextureOptions::LINEAR);
         self.poll_job(ctx);
 
@@ -798,10 +899,17 @@ impl eframe::App for App {
                     });
                 });
                 ui.add_space(26.0);
-                nav_item(ui, &mut self.tab, Tab::Settings, "SETTINGS");
-                nav_item(ui, &mut self.tab, Tab::Mods, "MODS");
-                nav_item(ui, &mut self.tab, Tab::DataDirs, "DATA DIRS");
-                nav_item(ui, &mut self.tab, Tab::Downloads, "DOWNLOADER");
+                nav_item(ui, &mut self.tab, Tab::Settings, "SETTINGS", Icon::Sliders);
+                nav_item(ui, &mut self.tab, Tab::Profile, "PROFILE", Icon::User);
+                nav_item(ui, &mut self.tab, Tab::Mods, "MODS", Icon::Mods);
+                nav_item(ui, &mut self.tab, Tab::DataDirs, "DATA DIRS", Icon::Folder);
+                nav_item(
+                    ui,
+                    &mut self.tab,
+                    Tab::Downloads,
+                    "DOWNLOADER",
+                    Icon::Download,
+                );
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(8.0);
                     ui.label(RichText::new("GAME DIRECTORY").size(8.0).color(AMBER));
@@ -821,6 +929,7 @@ impl eframe::App for App {
                 self.status_ui(ui);
                 egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                     Tab::Settings => self.settings_ui(ui),
+                    Tab::Profile => self.profile_ui(ui),
                     Tab::Mods => self.mods_ui(ui),
                     Tab::DataDirs => self.data_dirs_ui(ui),
                     Tab::Downloads => self.downloads_ui(ui),
@@ -855,6 +964,264 @@ fn main() -> eframe::Result {
     )
 }
 
+#[derive(Clone, Copy)]
+enum Icon {
+    Sliders,
+    Mods,
+    Folder,
+    Download,
+    Monitor,
+    Shield,
+    Volume,
+    Save,
+    User,
+    Gear,
+}
+
+fn icon_for(title: &str) -> Icon {
+    match title {
+        "DISPLAY" => Icon::Monitor,
+        "FIXES" => Icon::Shield,
+        "AUDIO AND TIMING" => Icon::Volume,
+        "INSTALLED MODS" => Icon::Mods,
+        "INSTALL FROM ARCHIVE" => Icon::Folder,
+        "CUSTOM PATHS" => Icon::Folder,
+        "ALWAYS LOADED" => Icon::Save,
+        "POPULAR MODS" => Icon::Download,
+        "PLAYER PROFILE" => Icon::User,
+        _ => Icon::Gear,
+    }
+}
+
+fn paint_icon(ui: &mut Ui, icon: Icon, size: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    paint_icon_at(ui.painter(), icon, rect, color);
+}
+
+fn paint_icon_at(painter: &egui::Painter, icon: Icon, rect: egui::Rect, color: Color32) {
+    let stroke = Stroke::new(1.2f32, color);
+    let c = rect.center();
+    let r = rect.width() * 0.5;
+    match icon {
+        Icon::Monitor => {
+            let body = egui::Rect::from_center_size(
+                c - egui::vec2(0.0, r * 0.18),
+                egui::vec2(r * 1.7, r * 1.25),
+            );
+            painter.line_segment([body.left_top(), body.right_top()], stroke);
+            painter.line_segment([body.right_top(), body.right_bottom()], stroke);
+            painter.line_segment([body.right_bottom(), body.left_bottom()], stroke);
+            painter.line_segment([body.left_bottom(), body.left_top()], stroke);
+            painter.line_segment(
+                [
+                    egui::pos2(c.x, body.bottom()),
+                    egui::pos2(c.x, rect.bottom()),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - r * 0.5, rect.bottom()),
+                    egui::pos2(c.x + r * 0.5, rect.bottom()),
+                ],
+                stroke,
+            );
+        }
+        Icon::Sliders => {
+            for (offset, knob) in [(0.28f32, 0.35f32), (0.55, 0.65), (0.8, 0.42)] {
+                let y = rect.top() + rect.height() * offset;
+                painter.line_segment(
+                    [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                    stroke,
+                );
+                let x = rect.left() + rect.width() * knob;
+                painter.circle_filled(egui::pos2(x, y), 1.8, color);
+            }
+        }
+        Icon::Mods => {
+            for (x, y) in [(0.12, 0.12), (0.56, 0.12), (0.12, 0.56), (0.56, 0.56)] {
+                let square = egui::Rect::from_min_size(
+                    egui::pos2(
+                        rect.left() + rect.width() * x,
+                        rect.top() + rect.height() * y,
+                    ),
+                    egui::vec2(rect.width() * 0.3, rect.height() * 0.3),
+                );
+                painter.rect_filled(square, 0.0, color);
+            }
+        }
+        Icon::Folder => {
+            let points = vec![
+                egui::pos2(rect.left(), rect.bottom()),
+                egui::pos2(rect.left(), rect.top() + r * 0.5),
+                egui::pos2(c.x - r * 0.2, rect.top() + r * 0.5),
+                egui::pos2(c.x, rect.top()),
+                egui::pos2(rect.right(), rect.top()),
+                egui::pos2(rect.right(), rect.bottom()),
+            ];
+            painter.add(egui::Shape::closed_line(points, stroke));
+        }
+        Icon::Download => {
+            let top = rect.top();
+            let bottom = rect.bottom();
+            painter.line_segment(
+                [egui::pos2(c.x, top), egui::pos2(c.x, bottom - r * 0.5)],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - r * 0.45, bottom - r * 0.9),
+                    egui::pos2(c.x, bottom - r * 0.5),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x + r * 0.45, bottom - r * 0.9),
+                    egui::pos2(c.x, bottom - r * 0.5),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left(), bottom),
+                    egui::pos2(rect.right(), bottom),
+                ],
+                stroke,
+            );
+        }
+        Icon::Shield => {
+            let points = vec![
+                egui::pos2(c.x, rect.top()),
+                egui::pos2(rect.right(), rect.top() + r * 0.45),
+                egui::pos2(c.x + r * 0.55, rect.bottom()),
+                egui::pos2(c.x, rect.bottom() - r * 0.2),
+                egui::pos2(c.x - r * 0.55, rect.bottom()),
+                egui::pos2(rect.left(), rect.top() + r * 0.45),
+            ];
+            painter.add(egui::Shape::closed_line(points, stroke));
+        }
+        Icon::Volume => {
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left(), c.y - r * 0.3),
+                    egui::pos2(rect.left() + r * 0.5, c.y - r * 0.3),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left(), c.y + r * 0.3),
+                    egui::pos2(rect.left() + r * 0.5, c.y + r * 0.3),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + r * 0.5, c.y - r * 0.6),
+                    egui::pos2(c.x + r * 0.2, c.y),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + r * 0.5, c.y + r * 0.6),
+                    egui::pos2(c.x + r * 0.2, c.y),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + r * 0.5, c.y - r * 0.6),
+                    egui::pos2(rect.left() + r * 0.5, c.y + r * 0.6),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x + r * 0.5, c.y - r * 0.45),
+                    egui::pos2(rect.right(), c.y),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x + r * 0.5, c.y + r * 0.45),
+                    egui::pos2(rect.right(), c.y),
+                ],
+                stroke,
+            );
+        }
+        Icon::Save => {
+            painter.line_segment([rect.left_top(), rect.left_bottom()], stroke);
+            painter.line_segment([rect.left_bottom(), rect.right_bottom()], stroke);
+            painter.line_segment([rect.right_bottom(), rect.right_top()], stroke);
+            painter.line_segment([rect.right_top(), rect.left_top()], stroke);
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + r * 0.4, rect.top() + r * 0.4),
+                    egui::pos2(rect.right() - r * 0.4, rect.top() + r * 0.4),
+                ],
+                stroke,
+            );
+        }
+        Icon::User => {
+            painter.circle_stroke(egui::pos2(c.x, rect.top() + r * 0.45), r * 0.32, stroke);
+            painter.add(egui::Shape::line(
+                vec![
+                    egui::pos2(rect.left() + r * 0.15, rect.bottom()),
+                    egui::pos2(rect.left() + r * 0.3, c.y + r * 0.15),
+                    egui::pos2(rect.right() - r * 0.3, c.y + r * 0.15),
+                    egui::pos2(rect.right() - r * 0.15, rect.bottom()),
+                ],
+                stroke,
+            ));
+        }
+        Icon::Gear => {
+            painter.circle_stroke(c, r * 0.45, stroke);
+            for angle in [0.0f32, 1.57, 3.14, 4.71] {
+                let dir = egui::vec2(angle.cos(), angle.sin());
+                painter.line_segment([c + dir * r * 0.45, c + dir * r * 0.95], stroke);
+            }
+        }
+    }
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "rajdhani".to_owned(),
+        egui::FontData::from_static(RAJDHANI).into(),
+    );
+    fonts.font_data.insert(
+        "rajdhani-bold".to_owned(),
+        egui::FontData::from_static(RAJDHANI_BOLD).into(),
+    );
+    fonts.font_data.insert(
+        "chakra".to_owned(),
+        egui::FontData::from_static(CHAKRA).into(),
+    );
+    fonts.font_data.insert(
+        "orbitron".to_owned(),
+        egui::FontData::from_static(ORBITRON).into(),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "rajdhani".to_owned());
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(1, "chakra".to_owned());
+    fonts.families.insert(
+        egui::FontFamily::Name("heading".into()),
+        vec!["orbitron".to_owned(), "chakra".to_owned()],
+    );
+    ctx.set_fonts(fonts);
+}
+
 fn apply_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     let mut visuals = egui::Visuals::dark();
@@ -878,7 +1245,15 @@ fn apply_theme(ctx: &egui::Context) {
     style.spacing.button_padding = egui::vec2(12.0, 6.0);
     style.text_styles.insert(
         egui::TextStyle::Heading,
-        FontId::new(30.0, egui::FontFamily::Proportional),
+        FontId::new(28.0, egui::FontFamily::Name("heading".into())),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        FontId::new(14.0, egui::FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        FontId::new(13.0, egui::FontFamily::Proportional),
     );
     ctx.set_style(style);
 }
@@ -911,7 +1286,17 @@ fn panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
         .inner_margin(egui::Margin::symmetric(18, 16))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(title).size(10.0).strong().color(CYAN));
+            ui.horizontal(|ui| {
+                paint_icon(ui, icon_for(title), 13.0, CYAN);
+                ui.label(
+                    RichText::new(title)
+                        .size(10.0)
+                        .strong()
+                        .color(Color32::from_rgb(159, 182, 198)),
+                );
+            });
+            ui.add_space(4.0);
+            ui.separator();
             ui.add_space(8.0);
             add(ui);
         });
@@ -919,29 +1304,47 @@ fn panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 
 fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        ui.add_sized(
-            [180.0, 22.0],
-            egui::Label::new(RichText::new(label).color(DIM).size(12.0)),
+        ui.add_space(4.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(170.0, 24.0),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.label(RichText::new(label).color(DIM).size(12.0));
+            },
         );
+        ui.add_space(10.0);
         add(ui);
     });
+    ui.add_space(3.0);
 }
 
-fn nav_item(ui: &mut Ui, tab: &mut Tab, value: Tab, label: &str) {
+fn nav_item(ui: &mut Ui, tab: &mut Tab, value: Tab, label: &str, icon: Icon) {
     let selected = *tab == value;
-    let text = RichText::new(label)
-        .size(10.0)
-        .strong()
-        .color(if selected { CYAN } else { DIM });
-    let response = ui.add_sized(
-        [164.0, 30.0],
-        egui::Button::new(text)
-            .fill(if selected {
-                Color32::from_rgba_unmultiplied(88, 200, 232, 26)
-            } else {
-                Color32::TRANSPARENT
-            })
-            .stroke(Stroke::NONE),
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 34.0), egui::Sense::click());
+    let color = if selected { CYAN } else { DIM };
+    if selected {
+        ui.painter().rect_filled(
+            rect,
+            2.0,
+            Color32::from_rgba_unmultiplied(111, 183, 212, 24),
+        );
+        ui.painter().line_segment(
+            [rect.left_top(), rect.left_bottom()],
+            Stroke::new(2.0f32, CYAN),
+        );
+    }
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 18.0, rect.center().y),
+        egui::vec2(15.0, 15.0),
+    );
+    paint_icon_at(ui.painter(), icon, icon_rect, color);
+    ui.painter().text(
+        egui::pos2(rect.left() + 36.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        FontId::new(11.0, egui::FontFamily::Proportional),
+        color,
     );
     if response.clicked() {
         *tab = value;

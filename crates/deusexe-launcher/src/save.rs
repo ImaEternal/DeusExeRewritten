@@ -1,0 +1,177 @@
+//! Best-effort reader for the newest Deus Ex save.
+//!
+//! Save packages are Unreal binary packages, but the player name and common
+//! stats are stored as text properties. This scans the printable strings and
+//! reports the ones the launcher can show without the engine.
+
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+#[derive(Clone, Debug)]
+pub struct SaveProfile {
+    pub path: PathBuf,
+    pub modified: u64,
+    pub character: Option<String>,
+    pub stats: Vec<(String, String)>,
+}
+
+pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
+    let mut saves: Vec<(u64, PathBuf)> = std::fs::read_dir(save_dir)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("sav"))
+            {
+                return None;
+            }
+            let modified = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            Some((modified, path))
+        })
+        .collect();
+    saves.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    let (modified, path) = saves.into_iter().next()?;
+
+    let bytes = std::fs::read(&path).ok()?;
+    let mut character = None;
+    let mut stats: Vec<(String, String)> = Vec::new();
+    for text in printable_strings(&bytes) {
+        for (key, value) in properties(&text) {
+            if key.eq_ignore_ascii_case("PlayerName")
+                || key.eq_ignore_ascii_case("CharacterName")
+                || key.eq_ignore_ascii_case("PawnName")
+            {
+                character.get_or_insert(value);
+                continue;
+            }
+            if stats.len() < 12 && !stats.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
+                stats.push((key, value));
+            }
+        }
+    }
+
+    Some(SaveProfile {
+        path,
+        modified,
+        character,
+        stats,
+    })
+}
+
+const KEYS: [&str; 12] = [
+    "PlayerName",
+    "CharacterName",
+    "PawnName",
+    "Health",
+    "Energy",
+    "Credits",
+    "SkillPointsAvailable",
+    "SkillPoints",
+    "Strength",
+    "Agility",
+    "Augmentations",
+    "Description",
+];
+
+/// Finds `Key=value` pairs even when several properties are concatenated.
+fn properties(text: &str) -> Vec<(String, String)> {
+    let lower = text.to_ascii_lowercase();
+    let mut found = Vec::new();
+    for key in KEYS {
+        let needle = format!("{}=", key.to_ascii_lowercase());
+        let mut start = 0;
+        while let Some(offset) = lower[start..].find(&needle) {
+            let position = start + offset;
+            let value_start = position + needle.len();
+            let value_end = next_key(&lower, value_start).unwrap_or(text.len());
+            let value = text[value_start..value_end]
+                .trim_matches(|c: char| c.is_control() || c == '\0' || c == ' ')
+                .trim()
+                .to_owned();
+            if !value.is_empty() && value.len() <= 80 {
+                found.push((key.to_owned(), value));
+            }
+            start = value_start;
+        }
+    }
+    found
+}
+
+fn next_key(lower: &str, from: usize) -> Option<usize> {
+    KEYS.iter()
+        .filter_map(|key| {
+            lower[from..]
+                .find(&format!("{}=", key.to_ascii_lowercase()))
+                .map(|offset| from + offset)
+        })
+        .min()
+}
+
+/// ASCII and UTF-16LE printable runs, longest first.
+fn printable_strings(bytes: &[u8]) -> Vec<String> {
+    let mut strings = Vec::new();
+
+    let mut ascii = String::new();
+    for &byte in bytes {
+        if (0x20..0x7F).contains(&byte) {
+            ascii.push(byte as char);
+        } else {
+            if ascii.len() >= 6 {
+                strings.push(std::mem::take(&mut ascii));
+            } else {
+                ascii.clear();
+            }
+        }
+    }
+    if ascii.len() >= 6 {
+        strings.push(ascii);
+    }
+
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        let mut text = String::new();
+        while index + 1 < bytes.len()
+            && bytes[index + 1] == 0
+            && (0x20..0x7F).contains(&bytes[index])
+        {
+            text.push(bytes[index] as char);
+            index += 2;
+        }
+        if text.len() >= 5 {
+            strings.push(text);
+        } else {
+            index += 1;
+        }
+    }
+
+    strings.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    strings.dedup();
+    strings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_utf16_and_ascii_properties() {
+        let mut bytes = Vec::new();
+        for ch in "PlayerName=Anna Navarre".encode_utf16() {
+            bytes.extend_from_slice(&ch.to_le_bytes());
+        }
+        bytes.extend_from_slice(b"Health=100.000000");
+        bytes.extend_from_slice(b"Credits=4200");
+        let strings = printable_strings(&bytes);
+        assert!(strings.iter().any(|s| s.contains("PlayerName=Anna")));
+        assert!(strings.iter().any(|s| s.contains("Health=100")));
+    }
+}

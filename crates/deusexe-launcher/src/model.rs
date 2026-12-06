@@ -119,7 +119,6 @@ impl Mesh {
         let mut pixels = vec![Color32::TRANSPARENT; width * height];
         let mut depth = vec![f32::INFINITY; width * height];
         let (sin_y, cos_y) = angle.sin_cos();
-        let (sin_x, cos_x) = (angle * 0.23).sin_cos();
 
         let rotate = |position: [f32; 3], normal: [f32; 3]| {
             let p = [
@@ -134,21 +133,11 @@ impl Mesh {
                 p[1],
                 -p[0] * sin_y + p[2] * cos_y,
             ];
-            let p = [
-                p[0],
-                p[1] * cos_x - p[2] * sin_x,
-                p[1] * sin_x + p[2] * cos_x,
-            ];
             let n0 = [normal[0], normal[2], -normal[1]];
             let n = [
                 n0[0] * cos_y + n0[2] * sin_y,
                 n0[1],
                 -n0[0] * sin_y + n0[2] * cos_y,
-            ];
-            let n = [
-                n[0],
-                n[1] * cos_x - n[2] * sin_x,
-                n[1] * sin_x + n[2] * cos_x,
             ];
             (p, n)
         };
