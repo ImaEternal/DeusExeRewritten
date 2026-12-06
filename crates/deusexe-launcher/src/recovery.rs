@@ -43,6 +43,18 @@ pub(crate) fn watch_exit(mut child: std::process::Child, config_path: PathBuf) {
     });
 }
 
+/// Plain-language reading of the Windows start-up failures people hit most.
+fn windows_hint(code: u32) -> Option<&'static str> {
+    match code {
+        0xC000_007B => Some(
+            "a program or DLL of the wrong kind (32-bit and 64-bit mixed). Reinstall the Visual C++ x64 runtime, and check no 32-bit copy of the engine's DLLs sits in the game or System folder.",
+        ),
+        0xC000_0135 => Some("a required DLL is missing. Install the Visual C++ runtime."),
+        0xC000_0005 => Some("the program crashed on a bad memory access."),
+        _ => None,
+    }
+}
+
 /// "exit code 3" style note from the last recorded run, if any.
 pub(crate) fn last_run_note(config_path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(last_run_file(config_path)).ok()?;
@@ -50,7 +62,10 @@ pub(crate) fn last_run_note(config_path: &Path) -> Option<String> {
     Some(match code {
         "0" => "The game last exited with code 0, a normal end.".to_owned(),
         "signal" => "The game was ended by the system.".to_owned(),
-        other => format!("The game last exited with code {other}."),
+        other => match other.parse::<u32>().ok().and_then(windows_hint) {
+            Some(hint) => format!("The game last exited with code {other}: {hint}"),
+            None => format!("The game last exited with code {other}."),
+        },
     })
 }
 
@@ -99,6 +114,12 @@ mod tests {
             Some("The game last exited with code 3.")
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn known_windows_codes_get_a_hint() {
+        assert!(windows_hint(0xC000_007B).unwrap().contains("32-bit"));
+        assert!(windows_hint(3).is_none());
     }
 
     #[test]

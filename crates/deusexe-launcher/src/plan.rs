@@ -37,7 +37,9 @@ pub(crate) fn plan_launch(
         return LaunchPlan {
             program: exe.to_path_buf(),
             args: (def.args)(&install.game_root),
-            cwd: exe.parent().unwrap_or(&install.game_root).to_path_buf(),
+            // Engines start from the game's System folder, as their authors do;
+            // their own DLLs still load from beside the exe.
+            cwd: install.system_dir.clone(),
             env: def
                 .env
                 .map(|key| vec![(key.to_owned(), install.game_root.display().to_string())])
@@ -133,7 +135,7 @@ mod tests {
         );
         assert_eq!(plan.program, exe);
         assert_eq!(plan.args, ["/g"]);
-        assert_eq!(plan.cwd, PathBuf::from("/e/DXEngine"));
+        assert_eq!(plan.cwd, install("/g").system_dir);
     }
 
     #[test]

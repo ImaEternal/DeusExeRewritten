@@ -829,7 +829,21 @@ fn find_content_root(extracted: &Path) -> Result<PathBuf, String> {
     candidates.sort();
     match candidates.len() {
         1 => Ok(candidates.remove(0)),
-        0 => Err("archive has no folder containing a System directory".into()),
+        0 => {
+            let mut seen: Vec<String> = std::fs::read_dir(extracted)
+                .map(|d| {
+                    d.flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            seen.sort();
+            seen.truncate(12);
+            Err(format!(
+                "archive has no folder containing a System directory (it holds: {})",
+                seen.join(", ")
+            ))
+        }
         _ => Err("archive contains several mod folders; install it manually".into()),
     }
 }

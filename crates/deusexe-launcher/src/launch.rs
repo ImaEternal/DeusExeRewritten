@@ -32,6 +32,13 @@ impl App {
             .get(&self.active_engine)
             .and_then(|state| state.as_ref())
             .zip(engines::def(&self.active_engine));
+        if let Some((state, def)) = engine {
+            let issues = engines::diagnose(&state.exe);
+            if !issues.is_empty() {
+                self.error = Some(format!("{} cannot start: {}", def.name, issues.join("; ")));
+                return;
+            }
+        }
         let plan = plan_launch(
             install,
             &self.settings.active_mod,

@@ -71,6 +71,7 @@ impl App {
         let mut choose: Option<&'static str> = None;
         let mut install: Option<&'static EngineDef> = None;
         let mut remove: Option<&'static EngineDef> = None;
+        let mut open_dir: Option<PathBuf> = None;
 
         panel(ui, "GAME ENGINE", |ui| {
             ui.label(
@@ -93,7 +94,13 @@ impl App {
             );
             for def in engines::ENGINES {
                 let state = self.engine_states.get(def.id).and_then(|s| s.as_ref());
-                let detail = format!("{}  ·  {}  ·  {}", def.repo, def.license, def.status);
+                let mut detail = format!("{}  ·  {}  ·  {}", def.repo, def.license, def.status);
+                if let Some(state) = state {
+                    let issues = engines::diagnose(&state.exe);
+                    if !issues.is_empty() {
+                        detail.push_str(&format!("\nPROBLEM: {}", issues.join("; ")));
+                    }
+                }
                 let active = self.active_engine == def.id;
                 let confirm_key = format!("remove_{}", def.id);
                 let armed = self.confirm.as_deref() == Some(confirm_key.as_str());
@@ -105,7 +112,10 @@ impl App {
                     Some((&detail, state.map(|s| s.tag.as_str()))),
                     active,
                     |ui, active| {
-                        if state.is_some() {
+                        if let Some(state) = state {
+                            if ui.button("OPEN FOLDER").clicked() {
+                                open_dir = Some(state.dir.clone());
+                            }
                             if ui.add_enabled(!active, egui::Button::new("USE")).clicked() {
                                 choose = Some(def.id);
                             }
@@ -134,6 +144,9 @@ impl App {
             }
         });
 
+        if let Some(dir) = open_dir {
+            self.open_folder(&dir);
+        }
         if let Some(id) = choose {
             self.select_engine(id);
         }

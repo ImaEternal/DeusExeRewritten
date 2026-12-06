@@ -264,7 +264,8 @@ mod tests {
     #[test]
     #[ignore = "downloads the three auto-install patches from GitHub"]
     fn live_release_patches_round_trip() {
-        let cases: [(&str, fn(&str) -> bool); 3] = [
+        type Case = (&'static str, fn(&str) -> bool);
+        let cases: [Case; 3] = [
             ("theastropath/DeusExeModern", |n| {
                 n.eq_ignore_ascii_case("deusexemodern.zip")
             }),

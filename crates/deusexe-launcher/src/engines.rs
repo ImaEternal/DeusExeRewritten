@@ -94,6 +94,62 @@ pub(crate) const ENGINES: &[EngineDef] = &[
     },
 ];
 
+/// CPU type from a PE file's header: 0x8664 is 64-bit, 0x014c is 32-bit.
+fn pe_machine(path: &Path) -> Option<u16> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 64];
+    file.read_exact(&mut head).ok()?;
+    if &head[..2] != b"MZ" {
+        return None;
+    }
+    let at = u32::from_le_bytes(head[60..64].try_into().ok()?) as u64;
+    file.seek(SeekFrom::Start(at)).ok()?;
+    let mut pe = [0u8; 6];
+    file.read_exact(&mut pe).ok()?;
+    (&pe[..4] == b"PE\0\0").then(|| u16::from_le_bytes([pe[4], pe[5]]))
+}
+
+/// Problems that would stop `exe` from starting: a missing file, or a program
+/// or DLL beside it that is not 64-bit (Windows reports that as 0xC000007B).
+pub(crate) fn diagnose(exe: &Path) -> Vec<String> {
+    let mut issues = Vec::new();
+    if !exe.is_file() {
+        return vec![format!(
+            "{} is missing; reinstall the engine",
+            exe.display()
+        )];
+    }
+    let Some(dir) = exe.parent() else {
+        return issues;
+    };
+    let files = std::iter::once(exe.to_path_buf()).chain(
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))),
+    );
+    for file in files {
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match pe_machine(&file) {
+            Some(0x8664) => {}
+            Some(0x014c) => issues.push(format!(
+                "{name} is 32-bit but the engine is 64-bit; reinstall the engine"
+            )),
+            Some(_) => issues.push(format!("{name} is built for a different CPU")),
+            None => issues.push(format!(
+                "{name} is damaged (not a program file); reinstall the engine"
+            )),
+        }
+    }
+    issues
+}
+
 pub(crate) fn def(id: &str) -> Option<&'static EngineDef> {
     ENGINES.iter().find(|e| e.id == id)
 }
@@ -110,6 +166,30 @@ pub(crate) fn display_name(id: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnose_flags_missing_damaged_and_32_bit_files() {
+        let dir = std::env::temp_dir().join(format!("deusexe-diag-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pe = |machine: u16| {
+            let mut b = vec![0u8; 128];
+            b[..2].copy_from_slice(b"MZ");
+            b[60] = 64;
+            b[64..68].copy_from_slice(b"PE\0\0");
+            b[68..70].copy_from_slice(&machine.to_le_bytes());
+            b
+        };
+        let exe = dir.join("E.exe");
+        std::fs::write(&exe, pe(0x8664)).unwrap();
+        assert!(diagnose(&exe).is_empty());
+        std::fs::write(dir.join("a.dll"), pe(0x014c)).unwrap();
+        std::fs::write(dir.join("b.dll"), b"junk").unwrap();
+        let issues = diagnose(&exe);
+        assert!(issues.iter().any(|i| i.starts_with("a.dll is 32-bit")));
+        assert!(issues.iter().any(|i| i.starts_with("b.dll is damaged")));
+        assert!(!diagnose(&dir.join("nope.exe")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn ids_are_unique_and_safe() {
