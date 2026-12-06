@@ -12,6 +12,8 @@ pub struct SaveProfile {
     pub path: PathBuf,
     pub modified: u64,
     pub character: Option<String>,
+    pub description: Option<String>,
+    pub map_name: Option<String>,
     pub stats: Vec<(String, String)>,
     pub female: bool,
     pub skins: Vec<String>,
@@ -33,6 +35,7 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
     // SaveInfo and reads PlayerPawn properties properly.
     let mut best: Option<(u64, PathBuf, crate::dxsave::ParsedSave)> = None;
     let mut description = None;
+    let mut map_name = None;
     for (modified, path) in saves.iter().take(16) {
         let Ok(bytes) = std::fs::read(path) else {
             continue;
@@ -42,6 +45,9 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         };
         if description.is_none() {
             description = parsed.description.clone();
+        }
+        if map_name.is_none() {
+            map_name = parsed.map_name.clone();
         }
         let score = parsed.skins.len() + parsed.stats.len() + parsed.character.is_some() as usize;
         if score > 0
@@ -54,11 +60,13 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         }
     }
     if let Some((modified, path, parsed)) = best {
-        let character = parsed.character.clone().or(description);
+        let character = parsed.character.clone().or_else(|| description.clone());
         return Some(SaveProfile {
             path,
             modified,
             character,
+            description,
+            map_name,
             stats: parsed.stats,
             female: parsed.female,
             skins: parsed.skins,
@@ -70,6 +78,8 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
             path,
             modified,
             character: Some(description),
+            description: None,
+            map_name: None,
             stats: Vec::new(),
             female: false,
             skins: Vec::new(),
@@ -121,6 +131,8 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         path,
         modified,
         character,
+        description: None,
+        map_name: None,
         stats,
         female,
         skins,
@@ -179,6 +191,30 @@ fn next_key(lower: &str, from: usize) -> Option<usize> {
 }
 
 /// ASCII and UTF-16LE printable runs, longest first.
+pub fn from_file(path: &Path) -> Option<SaveProfile> {
+    let bytes = std::fs::read(path).ok()?;
+    let modified = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Some(parsed) = crate::dxsave::parse(&bytes) {
+        let character = parsed.character.clone().or(parsed.description.clone());
+        return Some(SaveProfile {
+            path: path.to_path_buf(),
+            modified,
+            character,
+            description: parsed.description,
+            map_name: parsed.map_name,
+            stats: parsed.stats,
+            female: parsed.female,
+            skins: parsed.skins,
+        });
+    }
+    None
+}
+
 fn collect_saves(dir: &Path, saves: &mut Vec<(u64, PathBuf)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

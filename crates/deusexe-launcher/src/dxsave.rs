@@ -7,6 +7,7 @@
 #[derive(Debug, Default, Clone)]
 pub struct ParsedSave {
     pub description: Option<String>,
+    pub map_name: Option<String>,
     pub character: Option<String>,
     pub mesh: Option<String>,
     pub skins: Vec<String>,
@@ -96,7 +97,6 @@ impl<'a> Reader<'a> {
 
 struct Import {
     object: String,
-    package_index: i32,
 }
 
 struct Export {
@@ -187,14 +187,13 @@ pub fn parse(bytes: &[u8]) -> Option<ParsedSave> {
     for _ in 0..import_count {
         let _class_package = reader.compact_index()?;
         let _class_name = reader.compact_index()?;
-        let package_index = reader.i32()?;
+        let _package_index = reader.i32()?;
         let object = reader.compact_index()?;
         imports.push(Import {
             object: names
                 .get(object.max(0) as usize)
                 .cloned()
                 .unwrap_or_default(),
-            package_index,
         });
     }
 
@@ -230,16 +229,18 @@ pub fn parse(bytes: &[u8]) -> Option<ParsedSave> {
 
     let mut save = ParsedSave::default();
     let mut found_player = false;
+    let mut player_name = None;
     for export in &package.exports {
         if export.size == 0 || export.offset + export.size > bytes.len() {
             continue;
         }
         let class = package.class_name(export.class_index).to_ascii_lowercase();
         let is_save_info = class.contains("saveinfo");
+        let is_replication = class.contains("playerreplicationinfo");
         let is_player = class.contains("playerpawn")
             || class.contains("deusexplayer")
             || class.contains("jcdenton");
-        if !is_save_info && !is_player {
+        if !is_save_info && !is_player && !is_replication {
             continue;
         }
         let Some(props) = read_properties(&package, export) else {
@@ -249,8 +250,21 @@ pub fn parse(bytes: &[u8]) -> Option<ParsedSave> {
             for (name, value) in &props {
                 if let Value::Str(text) = value {
                     let key = name.to_ascii_lowercase();
-                    if key == "description" || key == "savename" || key == "mapname" {
+                    if key == "description" || key == "savename" {
                         save.description.get_or_insert_with(|| text.clone());
+                    } else if key == "mapname" {
+                        save.map_name.get_or_insert_with(|| text.clone());
+                    }
+                }
+            }
+        }
+        if is_replication {
+            for (name, value) in &props {
+                if name.eq_ignore_ascii_case("PlayerName") {
+                    if let Value::Str(text) = value {
+                        if !text.is_empty() {
+                            player_name = Some(text.clone());
+                        }
                     }
                 }
             }
@@ -277,6 +291,8 @@ pub fn parse(bytes: &[u8]) -> Option<ParsedSave> {
                     Value::Str(text) => {
                         if key == "playername" || key == "name" || key == "friendlyname" {
                             save.character.get_or_insert(text.clone());
+                        } else if key == "selectionmesh" && save.mesh.is_none() {
+                            save.mesh = Some(text.clone());
                         }
                     }
                     Value::Int(number) => {
@@ -299,7 +315,10 @@ pub fn parse(bytes: &[u8]) -> Option<ParsedSave> {
             }
         }
     }
-    if !found_player && save.description.is_none() {
+    if save.character.is_none() {
+        save.character = player_name;
+    }
+    if !found_player && save.description.is_none() && save.character.is_none() {
         return None;
     }
     if save.female

@@ -109,6 +109,9 @@ struct App {
     options: Options,
     config_path: PathBuf,
     game_path_input: String,
+    save_dir_setting: String,
+    config_file_setting: String,
+    save_path_input: String,
 }
 
 impl App {
@@ -130,6 +133,8 @@ impl App {
             .join("launcher.ini");
         let saved_install =
             load_saved_game_dir(&config_path).and_then(|dir| platform::Install::open(&dir));
+        let save_dir_setting = launcher_value(&config_path, "SaveDir").unwrap_or_default();
+        let config_file_setting = launcher_value(&config_path, "ConfigFile").unwrap_or_default();
 
         let (system_dir, documents, install) = match std::env::var_os("DEUSEXE_SYSTEM_DIR") {
             Some(dir) => (PathBuf::from(dir), dirs::document_dir(), None),
@@ -197,7 +202,17 @@ impl App {
             Ok("downloads") => Tab::Downloads,
             _ => Tab::Settings,
         };
-        let profile = load_latest_profile(&paths, &game_root);
+        let profile = load_latest_profile(
+            &paths,
+            &game_root,
+            (!save_dir_setting.is_empty())
+                .then(|| PathBuf::from(&save_dir_setting))
+                .as_deref(),
+        );
+        let save_path_input = profile
+            .as_ref()
+            .map(|p| p.path.display().to_string())
+            .unwrap_or_default();
         let logo = Mesh::from_json(LOGO_JSON);
         let logo_texture =
             cc.egui_ctx
@@ -250,6 +265,9 @@ impl App {
             options,
             config_path,
             game_path_input,
+            save_dir_setting,
+            config_file_setting,
+            save_path_input,
         }
     }
 
@@ -280,7 +298,13 @@ impl App {
         self.install = Some(install);
         self.refresh_mods();
         self.refresh_data_dirs();
-        self.profile = load_latest_profile(&self.paths, &self.game_root);
+        self.profile = load_latest_profile(
+            &self.paths,
+            &self.game_root,
+            (!self.save_dir_setting.is_empty())
+                .then(|| PathBuf::from(&self.save_dir_setting))
+                .as_deref(),
+        );
         if let Err(error) = save_launcher_dir(&self.config_path, &self.game_root) {
             self.error = Some(format!("Game found, but could not save it: {error}"));
         } else {
@@ -648,17 +672,66 @@ impl App {
             self.save_settings();
         }
         ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("CONFIG").color(AMBER).size(10.0));
-            ui.label(
-                RichText::new(self.paths.system_ini.display().to_string())
-                    .color(DIM)
-                    .size(11.0),
-            );
-            if ui.button("OPEN SAVE FOLDER").clicked() {
-                let dir = self.paths.data_dir_or_game_root().to_path_buf();
-                self.open_folder(&dir);
-            }
+        panel(ui, "FOLDERS", |ui| {
+            row(ui, "Save folder", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.save_dir_setting)
+                        .desired_width(380.0)
+                        .hint_text("default: Documents\\Deus Ex\\Save"),
+                );
+            });
+            row(ui, "Config file", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.config_file_setting)
+                        .desired_width(380.0)
+                        .hint_text("default: game System\\DeusEx.ini"),
+                );
+            });
+            ui.horizontal(|ui| {
+                if ui.button("APPLY FOLDERS").clicked() {
+                    match save_launcher_settings(
+                        &self.config_path,
+                        &self.game_root,
+                        &self.save_dir_setting,
+                        &self.config_file_setting,
+                    ) {
+                        Ok(()) => {
+                            self.notice = Some("Folder preferences saved.".into());
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(format!("Could not save folders: {error}")),
+                    }
+                }
+                if ui.button("OPEN SAVE FOLDER").clicked() {
+                    let dir = if !self.save_dir_setting.is_empty() {
+                        PathBuf::from(&self.save_dir_setting)
+                    } else if let Some(profile) = &self.profile {
+                        profile
+                            .path
+                            .parent()
+                            .unwrap_or(Path::new("."))
+                            .to_path_buf()
+                    } else {
+                        self.paths.data_dir_or_game_root().join("Save")
+                    };
+                    let dir = if dir.exists() {
+                        dir
+                    } else {
+                        self.paths.data_dir_or_game_root().to_path_buf()
+                    };
+                    self.open_folder(&dir);
+                }
+                if ui.button("OPEN CONFIG FILE").clicked() {
+                    let file = if !self.config_file_setting.is_empty() {
+                        PathBuf::from(&self.config_file_setting)
+                    } else {
+                        self.paths.system_ini.clone()
+                    };
+                    if let Err(error) = open_file(&file) {
+                        self.error = Some(error);
+                    }
+                }
+            });
         });
     }
 
@@ -972,6 +1045,16 @@ impl App {
                                 .font(FontId::new(24.0, egui::FontFamily::Name("heading".into())))
                                 .color(Color32::WHITE),
                             );
+                            if let Some(description) = &profile.description {
+                                ui.label(
+                                    RichText::new(description)
+                                        .size(13.0)
+                                        .color(CYAN),
+                                );
+                            }
+                            if let Some(map) = &profile.map_name {
+                                ui.label(RichText::new(format!("Map: {map}")).size(10.0).color(DIM));
+                            }
                             ui.label(
                                 RichText::new(format!(
                                     "{}  ·  latest save  ·  {}",
@@ -988,7 +1071,7 @@ impl App {
                             ui.add_space(10.0);
                             if profile.stats.is_empty() {
                                 ui.label(
-                                    RichText::new("No readable stats in this save yet.")
+                                    RichText::new("No changed stats stored in this save (defaults are implicit).")
                                         .color(DIM)
                                         .size(11.0),
                                 );
@@ -1037,6 +1120,29 @@ impl App {
                         }
                     }
                     ui.add_space(12.0);
+                    row(ui, "Save file/folder", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.save_path_input)
+                                .desired_width(360.0)
+                                .hint_text("select a .dxs file or a slot folder"),
+                        );
+                    });
+                    if ui.button("LOAD SELECTED SAVE").clicked() {
+                        let path = PathBuf::from(self.save_path_input.trim());
+                        self.profile = if path.is_dir() {
+                            save::latest(&path)
+                        } else if path.is_file() {
+                            save::from_file(&path)
+                        } else {
+                            None
+                        };
+                        if self.profile.is_none() {
+                            self.error = Some("Could not read that save file/folder.".into());
+                        } else {
+                            self.error = None;
+                            self.notice = Some("Save loaded.".into());
+                        }
+                    }
                     if ui.button("REFRESH PROFILE").clicked() {
                         refresh = true;
                     }
@@ -1058,7 +1164,13 @@ impl App {
             });
 
             if refresh {
-                self.profile = load_latest_profile(&self.paths, &self.game_root);
+                self.profile = load_latest_profile(
+                    &self.paths,
+                    &self.game_root,
+                    (!self.save_dir_setting.is_empty())
+                        .then(|| PathBuf::from(&self.save_dir_setting))
+                        .as_deref(),
+                );
             }
         });
     }
@@ -1665,8 +1777,15 @@ fn mod_executable(dir: &Path) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-fn load_latest_profile(paths: &GamePaths, game_root: &Path) -> Option<save::SaveProfile> {
+fn load_latest_profile(
+    paths: &GamePaths,
+    game_root: &Path,
+    override_dir: Option<&Path>,
+) -> Option<save::SaveProfile> {
     let mut candidates = Vec::new();
+    if let Some(dir) = override_dir {
+        candidates.push(dir.to_path_buf());
+    }
     if let Some(dir) = std::env::var_os("DEUSEXE_SAVE_DIR") {
         candidates.push(PathBuf::from(dir));
     }
@@ -1702,6 +1821,41 @@ fn save_launcher_dir(path: &Path, game_root: &Path) -> std::io::Result<()> {
     let mut ini = read_ini(path).unwrap_or_default();
     ini.set("Launcher", "GameDir", &game_root.display().to_string());
     write_ini(path, &ini)
+}
+
+fn launcher_value(path: &Path, key: &str) -> Option<String> {
+    let ini = read_ini(path)?;
+    ini.get("Launcher", key)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+}
+
+fn save_launcher_settings(
+    path: &Path,
+    game_root: &Path,
+    save_dir: &str,
+    config_file: &str,
+) -> std::io::Result<()> {
+    let mut ini = read_ini(path).unwrap_or_default();
+    ini.set("Launcher", "GameDir", &game_root.display().to_string());
+    ini.set("Launcher", "SaveDir", save_dir.trim());
+    ini.set("Launcher", "ConfigFile", config_file.trim());
+    write_ini(path, &ini)
+}
+
+fn open_file(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    let result = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &path.display().to_string()])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(path).spawn();
+    result
+        .map(|_| ())
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))
 }
 
 fn load_settings(paths: &GamePaths) -> Settings {

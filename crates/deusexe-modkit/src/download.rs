@@ -355,18 +355,17 @@ fn parallel_download(
     }
     drop(tx);
 
-    let mut received = 0u64;
     loop {
         match rx.recv_timeout(Duration::from_millis(250)) {
-            Ok(bytes) => {
-                received += bytes;
-                progress(received.min(total), total);
+            Ok(_) => {
+                progress(
+                    done.load(std::sync::atomic::Ordering::Relaxed).min(total),
+                    total,
+                );
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 if handles.iter().all(|h| h.is_finished()) {
-                    while let Ok(bytes) = rx.try_recv() {
-                        received += bytes;
-                    }
+                    while rx.try_recv().is_ok() {}
                     break;
                 }
             }
