@@ -519,6 +519,7 @@ pub fn install_overlay(game_root: &Path, folder: &str, archive: &Path) -> Result
         return Err(format!("the download has no '{folder}' folder"));
     }
     remove_stream_leftovers(&root);
+    let mut created: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(&root)
         .map_err(|e| e.to_string())?
         .flatten()
@@ -528,13 +529,26 @@ pub fn install_overlay(game_root: &Path, folder: &str, archive: &Path) -> Result
         if !entry.path().is_dir() || name.contains("Setup Creator") {
             continue;
         }
-        copy_missing(&entry.path(), &game_root.join(&name))?;
+        copy_missing(
+            &entry.path(),
+            &game_root.join(&name),
+            Path::new(&name),
+            &mut created,
+        )?;
     }
+    // Remembered so removing the mod takes out exactly what it added (and nothing the game or other mods own).
+    crate::mods::write_overlay_manifest(game_root, folder, &created)?;
     Ok(target)
 }
 
-/// Copies `from` into `to`, leaving files that already exist untouched.
-fn copy_missing(from: &Path, to: &Path) -> Result<(), String> {
+/// Copies `from` into `to`, leaving files that already exist untouched. `rel` is `to` relative to the game folder;
+/// every file actually written is added to `created`.
+fn copy_missing(
+    from: &Path,
+    to: &Path,
+    rel: &Path,
+    created: &mut Vec<PathBuf>,
+) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
     for entry in std::fs::read_dir(from)
         .map_err(|e| e.to_string())?
@@ -542,10 +556,12 @@ fn copy_missing(from: &Path, to: &Path) -> Result<(), String> {
     {
         let source = entry.path();
         let dest = to.join(entry.file_name());
+        let dest_rel = rel.join(entry.file_name());
         if source.is_dir() {
-            copy_missing(&source, &dest)?;
+            copy_missing(&source, &dest, &dest_rel, created)?;
         } else if !dest.exists() {
             std::fs::copy(&source, &dest).map_err(|e| e.to_string())?;
+            created.push(dest_rel);
         }
     }
     Ok(())

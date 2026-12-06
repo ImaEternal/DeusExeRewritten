@@ -9,6 +9,7 @@ pub(crate) enum Tab {
     Downloads,
     Multiplayer,
     Engines,
+    Runtimes,
     Editor,
     Shots,
 }
@@ -84,6 +85,8 @@ pub(crate) struct App {
     pub(crate) rain_on: bool,
     pub(crate) intro: Option<f64>,
     pub(crate) intro_pending: bool,
+    /// The install dialog's "also install the runtimes" box.
+    pub(crate) install_runtimes: bool,
     /// Start time and safe flag of a running launch animation.
     pub(crate) launching: Option<(f64, bool)>,
     /// The last session left `Running.ini` behind.
@@ -185,6 +188,7 @@ impl App {
             Ok("downloads") => Tab::Downloads,
             Ok("multiplayer") => Tab::Multiplayer,
             Ok("engines") => Tab::Engines,
+            Ok("runtimes") => Tab::Runtimes,
             Ok("editor") => Tab::Editor,
             Ok("shots") => Tab::Shots,
             _ => Tab::Settings,
@@ -261,6 +265,7 @@ impl App {
             rain_on,
             intro: None,
             intro_pending,
+            install_runtimes: true,
             launching: None,
             recovery,
             icon,
@@ -444,6 +449,10 @@ impl App {
                 "Engines",
                 "Choose what runs the game; install or remove engines.",
             ),
+            Tab::Runtimes => (
+                "Runtimes",
+                "Visual C++ and DirectX libraries games and mods need.",
+            ),
             Tab::Editor => ("Map editor", "DeusEdix: build and test your own maps."),
             Tab::Shots => ("Screenshots", "Pictures taken in game."),
         };
@@ -455,6 +464,7 @@ impl App {
             Tab::Downloads => "downloads",
             Tab::Multiplayer => "multiplayer",
             Tab::Engines => "engines",
+            Tab::Runtimes => "runtimes",
             Tab::Editor => "editor",
             Tab::Shots => "shots",
         };
@@ -600,6 +610,10 @@ impl App {
                 engines::display_name(&self.active_engine)
             ));
         }
+        let offer = match pending {
+            Pending::Mod(entry) => crate::tabs::runtimes::offer_for(entry.id),
+            Pending::Engine(def) => crate::tabs::runtimes::offer_for(def.id),
+        };
         let mut accept = false;
         let mut cancel = false;
         egui::Window::new(title)
@@ -612,6 +626,13 @@ impl App {
                 for line in &lines {
                     ui.add_space(4.0);
                     ui.label(RichText::new(line).color(AMBER).size(12.5));
+                }
+                if offer {
+                    ui.add_space(6.0);
+                    ui.checkbox(
+                        &mut self.install_runtimes,
+                        "Also install the Microsoft Visual C++ runtimes it needs (recommended; Windows asks permission)",
+                    );
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {

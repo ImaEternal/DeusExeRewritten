@@ -7,5 +7,6 @@ pub(crate) mod mods;
 pub(crate) mod multiplayer;
 pub(crate) mod patches;
 pub(crate) mod profile;
+pub(crate) mod runtimes;
 pub(crate) mod settings;
 pub(crate) mod shots;

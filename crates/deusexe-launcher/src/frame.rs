@@ -87,6 +87,7 @@ impl eframe::App for App {
                     (Tab::Downloads, "DOWNLOAD", Icon::Download),
                     (Tab::Multiplayer, "MULTIPLAYER", Icon::Shield),
                     (Tab::Engines, "ENGINES", Icon::Gear),
+                    (Tab::Runtimes, "RUNTIMES", Icon::Download),
                     (Tab::Editor, "EDITOR", Icon::Mods),
                     (Tab::Shots, "SHOTS", Icon::Monitor),
                 ];
@@ -149,6 +150,7 @@ impl eframe::App for App {
                     }
                     Tab::Multiplayer => self.multiplayer_ui(ui),
                     Tab::Engines => self.engines_ui(ui),
+                    Tab::Runtimes => self.runtimes_ui(ui),
                     Tab::Editor => self.editor_ui(ui),
                     Tab::Shots => self.shots_ui(ui),
                 });

@@ -51,8 +51,10 @@ impl App {
         } else {
             None
         };
+        let with_runtimes = self.install_runtimes && crate::tabs::runtimes::offer_for(def.id);
         self.start_job(format!("Installing {}…", def.name), move |tx| {
             let tx = tx.clone();
+            let tx2 = tx.clone();
             let mut last = u32::MAX;
             let done = engine_store::install_latest(
                 &root,
@@ -71,7 +73,12 @@ impl App {
                     }
                 },
             )?;
-            Ok(format!("{} {} is installed.", def.name, done.tag))
+            let extra = if with_runtimes {
+                crate::tabs::runtimes::ensure_runtimes(&tx2, def.id)
+            } else {
+                String::new()
+            };
+            Ok(format!("{} {} is installed.{extra}", def.name, done.tag))
         });
     }
 

@@ -140,6 +140,7 @@ impl App {
     pub(crate) fn install_catalog_entry(&mut self, entry: &'static catalog::ModEntry) {
         let game_root = self.game_root.clone();
         let folder = catalog::folder_name(entry);
+        let with_runtimes = self.install_runtimes && crate::tabs::runtimes::offer_for(entry.id);
         self.start_job(format!("Installing {}…", entry.name), move |tx| {
             // Curated ids are verified stable releases; resolve RSS only when
             // the catalog has no id.
@@ -148,6 +149,7 @@ impl App {
                 None => download::latest_file_id(entry.page)?,
             };
             let tx = tx.clone();
+            let tx2 = tx.clone();
             let mut last_percent = u32::MAX;
             download::moddb_install_with_progress(
                 &game_root,
@@ -166,7 +168,14 @@ impl App {
                     }
                 },
             )
-            .map(|path| format!("Installed {} into {}.", entry.name, path.display()))
+            .map(|path| {
+                let extra = if with_runtimes {
+                    crate::tabs::runtimes::ensure_runtimes(&tx2, entry.id)
+                } else {
+                    String::new()
+                };
+                format!("Installed {} into {}.{extra}", entry.name, path.display())
+            })
         });
     }
 }

@@ -96,7 +96,91 @@ pub fn remove(game_root: &Path, name: &str) -> Result<PathBuf, String> {
         return Err(format!("'{name}' is not a folder"));
     }
     std::fs::remove_dir_all(&resolved).map_err(|e| format!("could not remove '{name}': {e}"))?;
+    remove_overlay_files(&root, name);
     Ok(resolved)
+}
+
+fn manifest_path(game_root: &Path, name: &str) -> PathBuf {
+    game_root.join(format!(".overlay-{name}.txt"))
+}
+
+/// Lists the files an overlay mod added outside its own folder (paths relative to the game folder).
+pub fn write_overlay_manifest(
+    game_root: &Path,
+    name: &str,
+    files: &[PathBuf],
+) -> Result<(), String> {
+    let text: String = files
+        .iter()
+        .map(|f| format!("{}\n", f.to_string_lossy().replace('\\', "/")))
+        .collect();
+    std::fs::write(manifest_path(game_root, name), text).map_err(|e| e.to_string())
+}
+
+/// Files the Nameless Mod's installer added before manifests existed: its own names only, never shared drivers.
+fn legacy_overlay_file(name: &str, rel: &str) -> bool {
+    if !name.eq_ignore_ascii_case("TNM2") {
+        return false;
+    }
+    let lower = rel.to_ascii_lowercase();
+    let file = lower.rsplit('/').next().unwrap_or("");
+    (lower.starts_with("system/")
+        && (file.starts_with("tnm")
+            || file.starts_with("dxogg")
+            || file.starts_with("boost_regex")))
+        || (lower.starts_with("help/") && (file.starts_with("tnm") || file == "logo.bmp"))
+        || matches!(
+            lower.as_str(),
+            "system/umenu.u"
+                | "system/launch.int"
+                | "system/manifest.int"
+                | "system/deusex.opt"
+                | "system/windrvext.dll"
+                | "system/windrvlite.dll"
+        )
+}
+
+/// Removes the files an overlay mod put outside its folder, so the base game boots again. Only files named in the
+/// mod's own manifest (or, for old Nameless installs, its known names) are touched; a path that escapes the game
+/// folder is ignored.
+fn remove_overlay_files(game_root: &Path, name: &str) {
+    let manifest = manifest_path(game_root, name);
+    let listed: Vec<String> = match std::fs::read_to_string(&manifest) {
+        Ok(text) => text.lines().map(str::to_owned).collect(),
+        Err(_) => legacy_overlay_candidates(game_root, name),
+    };
+    for rel in listed {
+        let path = Path::new(&rel);
+        if rel.is_empty()
+            || path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            continue;
+        }
+        let _ = std::fs::remove_file(game_root.join(path));
+    }
+    let _ = std::fs::remove_file(manifest);
+}
+
+fn legacy_overlay_candidates(game_root: &Path, name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for dir in ["System", "Help"] {
+        let Ok(entries) = std::fs::read_dir(game_root.join(dir)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if !entry.path().is_file() {
+                continue;
+            }
+            let rel = format!("{dir}/{}", entry.file_name().to_string_lossy());
+            if legacy_overlay_file(name, &rel) {
+                out.push(rel);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -150,5 +234,49 @@ mod tests {
         std::fs::create_dir_all(root.join("System")).unwrap();
         assert!(remove(&root, "System").is_err());
         assert!(remove(&root, "..").is_err());
+    }
+
+    #[test]
+    fn removing_an_overlay_mod_takes_out_only_what_it_added() {
+        let root = temp("overlay-remove");
+        std::fs::create_dir_all(root.join("System")).unwrap();
+        std::fs::create_dir_all(root.join("TNM2")).unwrap();
+        std::fs::write(root.join("System/Engine.dll"), b"base").unwrap();
+        std::fs::write(root.join("System/TNM.u"), b"mod").unwrap();
+        std::fs::write(root.join("System/UMenu.u"), b"mod").unwrap();
+        write_overlay_manifest(
+            &root,
+            "TNM2",
+            &[
+                PathBuf::from("System/TNM.u"),
+                PathBuf::from("System/UMenu.u"),
+                PathBuf::from("../escape.txt"),
+            ],
+        )
+        .unwrap();
+        std::fs::write(root.parent().unwrap().join("escape.txt"), b"keep").unwrap();
+        remove(&root, "TNM2").unwrap();
+        assert!(root.join("System/Engine.dll").is_file());
+        assert!(!root.join("System/TNM.u").exists());
+        assert!(!root.join("System/UMenu.u").exists());
+        assert!(!root.join(".overlay-TNM2.txt").exists());
+        assert!(root.parent().unwrap().join("escape.txt").is_file());
+        let _ = std::fs::remove_file(root.parent().unwrap().join("escape.txt"));
+    }
+
+    #[test]
+    fn old_nameless_installs_without_a_manifest_are_cleaned_by_name() {
+        let root = temp("overlay-legacy");
+        std::fs::create_dir_all(root.join("System")).unwrap();
+        std::fs::create_dir_all(root.join("TNM2")).unwrap();
+        for f in ["Engine.dll", "D3D9Drv.dll", "TNM.u", "DXOgg.dll", "UMenu.u"] {
+            std::fs::write(root.join("System").join(f), b"x").unwrap();
+        }
+        remove(&root, "TNM2").unwrap();
+        assert!(root.join("System/Engine.dll").is_file());
+        assert!(root.join("System/D3D9Drv.dll").is_file());
+        assert!(!root.join("System/TNM.u").exists());
+        assert!(!root.join("System/DXOgg.dll").exists());
+        assert!(!root.join("System/UMenu.u").exists());
     }
 }
