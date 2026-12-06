@@ -105,6 +105,13 @@ Every patch here is listed as working on the original engine only. Items marked 
 
 The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com/Gabby16Bitbox/DeusEdix), a map editor for Deus Ex and Deus Ex: Revision by Gabby16Bitbox. The launcher checks the installer against the checksum the author publishes next to it, then runs it. **Check for update** compares the newest release with what you installed. DeusEdix is its own project under GPL-3.0; this launcher only fetches it and is not affiliated with it.
 
+## Display and graphics
+
+- **Resolution check:** the launcher knows your screen size and warns when the chosen resolution runs off the edges, has no matching fullscreen mode, or is a different shape from the screen and would stretch. **Fit screen** sets it to match.
+- **High-DPI fix:** a checkbox (on by default) tells Windows not to scale the game's window on high-DPI screens, the usual reason a high resolution spills past the screen. It sets a per-program compatibility flag for the game's exe and can be switched off.
+- **Renderer list:** each renderer is labelled with its DirectX generation (DX7, DX9, DX10, DX11) or OpenGL, Glide or Software.
+- **DX11 and DX12:** the Graphics API panel installs [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2) into the game's System folder, with backups, so the DirectX 7, 8 and 9 renderers draw through Direct3D 11 or 12 and scale cleanly to the screen. **Remove** puts the game's files back.
+
 ## Under the hood
 
 **Rust, one codebase, no web view.** The launcher is a native [egui](https://github.com/emilk/egui) app on OpenGL (`eframe`), split into small crates so the install logic, the mod kit and the UI can be tested apart. It ships as a single executable, built with LTO and size optimisation.
@@ -170,6 +177,7 @@ Ideas for the install check, launch plan and recovery notes came from the Deus E
 - [jarmitage99, OpenDE](https://github.com/jarmitage99/OpenDE)
 
 **Tool makers**
+- [dege-diosg, dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2), the DirectX 11 and 12 wrapper
 - [Gabby16Bitbox, DeusEdix](https://github.com/Gabby16Bitbox/DeusEdix), the map editor
 
 **Patch and fix makers**

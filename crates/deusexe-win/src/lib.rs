@@ -9,7 +9,7 @@ pub mod display;
 pub mod plugins;
 pub mod window;
 
-pub use display::resolutions;
+pub use display::{desktop_size, resolutions};
 pub use plugins::Plugin;
 pub use window::{
     BorderlessMode, disable_dep, make_borderless, register_raw_mouse, unregister_raw_mouse,

@@ -95,6 +95,11 @@ pub(crate) struct App {
     pub(crate) active_engine: String,
     /// A button waiting for a second click (an uninstall).
     pub(crate) confirm: Option<String>,
+    pub(crate) dgv_output: String,
+    pub(crate) dgv_scaling: String,
+    pub(crate) dpi_fix: bool,
+    /// The desktop's current size, where the platform can report it.
+    pub(crate) desktop: Option<(u32, u32)>,
     pub(crate) shots: ShotsState,
     /// Required game files that are missing; empty for a healthy install.
     pub(crate) install_issues: Vec<String>,
@@ -182,6 +187,7 @@ impl App {
         };
         let save_dir = (!save_dir_setting.is_empty()).then(|| PathBuf::from(&save_dir_setting));
         let profile = load_latest_profile(&paths, &game_root, save_dir.as_deref());
+        let config_path_for_dgv = config_path.clone();
         let engines_root = config_path.with_file_name("engines");
         let engine_states = tabs::engines::scan_engines(
             &engines_root,
@@ -261,6 +267,12 @@ impl App {
             engines_root,
             active_engine,
             confirm: None,
+            dgv_output: launcher_value(&config_path_for_dgv, "DgvOutput")
+                .unwrap_or_else(|| "bestavailable".into()),
+            dgv_scaling: launcher_value(&config_path_for_dgv, "DgvScaling")
+                .unwrap_or_else(|| "stretched_ar".into()),
+            dpi_fix: launcher_value(&config_path_for_dgv, "DpiFix").is_none_or(|v| v != "0"),
+            desktop: desktop_size(),
             shots: ShotsState::default(),
             install_issues,
             slots,

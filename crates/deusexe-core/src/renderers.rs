@@ -9,6 +9,30 @@ pub struct Renderer {
     pub caption: String,
 }
 
+/// Which DirectX (or other) generation a renderer class belongs to.
+pub fn api_label(class: &str) -> &'static str {
+    let c = class.to_ascii_lowercase();
+    if c.starts_with("d3d12") {
+        "DX12"
+    } else if c.starts_with("d3d11") {
+        "DX11"
+    } else if c.starts_with("d3d10") {
+        "DX10"
+    } else if c.starts_with("d3d9") {
+        "DX9"
+    } else if c.starts_with("d3ddrv") || c.starts_with("d3d8") {
+        "DX7"
+    } else if c.starts_with("opengl") {
+        "OpenGL"
+    } else if c.starts_with("glide") {
+        "Glide"
+    } else if c.starts_with("softdrv") {
+        "Software"
+    } else {
+        ""
+    }
+}
+
 pub fn discover(system_dir: &Path) -> Vec<Renderer> {
     let mut classes = BTreeMap::<String, String>::new();
     let Ok(entries) = std::fs::read_dir(system_dir) else {
@@ -142,6 +166,15 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn classes_map_to_a_directx_generation() {
+        assert_eq!(api_label("D3D10Drv.D3D10RenderDevice"), "DX10");
+        assert_eq!(api_label("D3D9Drv.D3D9RenderDevice"), "DX9");
+        assert_eq!(api_label("D3DDrv.D3DRenderDevice"), "DX7");
+        assert_eq!(api_label("OpenGLDrv.OpenGLRenderDevice"), "OpenGL");
+        assert_eq!(api_label("Foo.Bar"), "");
     }
 
     #[test]

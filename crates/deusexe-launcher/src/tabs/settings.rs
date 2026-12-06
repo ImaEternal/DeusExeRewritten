@@ -8,6 +8,7 @@ impl App {
             self.fixes_panel(&mut cols[1]);
             self.audio_panel(&mut cols[1]);
         });
+        self.graphics_ui(ui);
         self.folders_panel(ui);
         ui.add_space(8.0);
         if amber_button(ui, "SAVE SETTINGS").clicked() {
@@ -122,6 +123,31 @@ impl App {
                     ui.add(egui::DragValue::new(&mut self.settings.res_y).range(1..=16384));
                 }
             });
+            if let Some(desktop) = self.desktop {
+                row(ui, "", |ui| {
+                    ui.label(
+                        RichText::new(format!("Screen {}x{}", desktop.0, desktop.1))
+                            .font(mono(10.0))
+                            .color(DIM),
+                    );
+                    if ui.button("FIT SCREEN").clicked() {
+                        self.settings.res_x = desktop.0;
+                        self.settings.res_y = desktop.1;
+                        self.custom_resolution = false;
+                    }
+                });
+                if let Some(warning) = display_fix::resolution_warning(
+                    self.mode == Mode::Fullscreen,
+                    self.mode == Mode::Borderless,
+                    (self.settings.res_x, self.settings.res_y),
+                    desktop,
+                    &self.resolutions,
+                ) {
+                    row(ui, "", |ui| {
+                        ui.label(RichText::new(warning).color(AMBER).size(11.0));
+                    });
+                }
+            }
             row(ui, "Colour depth", |ui| {
                 ui.radio_value(&mut self.settings.bit_depth, 16, "16-bit");
                 ui.radio_value(&mut self.settings.bit_depth, 32, "32-bit");
@@ -156,13 +182,19 @@ impl App {
             row(ui, "Renderer", |ui| {
                 egui::ComboBox::from_id_salt("renderer")
                     .width(250.0)
-                    .selected_text(&self.settings.renderer)
+                    .selected_text(renderer_label(&self.renderers, &self.settings.renderer))
                     .show_ui(ui, |ui| {
                         for renderer in &self.renderers {
+                            let api = deusexe_core::renderers::api_label(&renderer.class);
+                            let text = if api.is_empty() {
+                                renderer.caption.clone()
+                            } else {
+                                format!("{}  ({api})", renderer.caption)
+                            };
                             ui.selectable_value(
                                 &mut self.settings.renderer,
                                 renderer.class.clone(),
-                                &renderer.caption,
+                                text,
                             );
                         }
                     });
@@ -183,6 +215,19 @@ impl App {
                 &mut self.settings.subtitle_fix,
                 "Subtitle fix for wide screens",
             );
+            if ui
+                .checkbox(
+                    &mut self.dpi_fix,
+                    "Stop Windows scaling the game on high-DPI screens",
+                )
+                .changed()
+            {
+                set_launcher_value(
+                    &self.config_path,
+                    "DpiFix",
+                    if self.dpi_fix { "1" } else { "0" },
+                );
+            }
             ui.checkbox(&mut self.settings.single_cpu, "Run on a single CPU core");
             ui.checkbox(&mut self.settings.verbose_logging, "Verbose logging");
         });
@@ -207,5 +252,18 @@ impl App {
                 ui.label(RichText::new("0 = unlimited").color(DIM).size(11.0));
             });
         });
+    }
+}
+
+fn renderer_label(renderers: &[Renderer], class: &str) -> String {
+    let caption = renderers
+        .iter()
+        .find(|r| r.class == class)
+        .map_or(class, |r| r.caption.as_str());
+    let api = deusexe_core::renderers::api_label(class);
+    if api.is_empty() {
+        caption.to_owned()
+    } else {
+        format!("{caption}  ({api})")
     }
 }

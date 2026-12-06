@@ -4,6 +4,7 @@ mod app;
 mod avatar;
 mod config;
 mod devtools;
+mod display_fix;
 mod dxsave;
 mod engines;
 mod frame;

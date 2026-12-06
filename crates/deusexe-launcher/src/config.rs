@@ -219,3 +219,14 @@ pub(crate) fn set_launcher_value(path: &Path, key: &str, value: &str) {
     ini.set("Launcher", key, value);
     let _ = write_ini(path, &ini);
 }
+
+pub(crate) fn desktop_size() -> Option<(u32, u32)> {
+    #[cfg(windows)]
+    {
+        deusexe_win::desktop_size()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}

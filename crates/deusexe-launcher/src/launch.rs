@@ -62,6 +62,12 @@ impl App {
             }
             plan
         };
+        // The game's own exe is told not to let Windows scale its window.
+        if engine.is_none()
+            && let Err(error) = display_fix::set_dpi_aware(&plan.program, self.dpi_fix)
+        {
+            eprintln!("could not set the display compatibility flag: {error}");
+        }
         #[cfg(windows)]
         match std::process::Command::new(&plan.program)
             .args(&plan.args)

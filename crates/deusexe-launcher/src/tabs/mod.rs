@@ -2,6 +2,7 @@ pub(crate) mod data_dirs;
 pub(crate) mod downloads;
 pub(crate) mod editor;
 pub(crate) mod engines;
+pub(crate) mod graphics;
 pub(crate) mod mods;
 pub(crate) mod patches;
 pub(crate) mod profile;
