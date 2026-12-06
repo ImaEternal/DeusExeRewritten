@@ -18,28 +18,16 @@ pub struct SaveProfile {
 }
 
 pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
-    let mut saves: Vec<(u64, PathBuf)> = std::fs::read_dir(save_dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("sav"))
-            {
-                return None;
+    let mut saves: Vec<(u64, PathBuf)> = Vec::new();
+    collect_saves(save_dir, &mut saves);
+    // One level of slot folders is common in mods.
+    if let Ok(entries) = std::fs::read_dir(save_dir) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                collect_saves(&entry.path(), &mut saves);
             }
-            let modified = entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            Some((modified, path))
-        })
-        .collect();
+        }
+    }
     saves.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     let (modified, path) = saves.into_iter().next()?;
 
@@ -93,7 +81,7 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
     })
 }
 
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 14] = [
     "PlayerName",
     "CharacterName",
     "PawnName",
@@ -106,6 +94,8 @@ const KEYS: [&str; 12] = [
     "Agility",
     "Augmentations",
     "Description",
+    "SaveName",
+    "FriendlyName",
 ];
 
 /// Finds `Key=value` pairs even when several properties are concatenated.
@@ -143,6 +133,32 @@ fn next_key(lower: &str, from: usize) -> Option<usize> {
 }
 
 /// ASCII and UTF-16LE printable runs, longest first.
+fn collect_saves(dir: &Path, saves: &mut Vec<(u64, PathBuf)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !is_save_file(&path) {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        saves.push((modified, path));
+    }
+}
+
+fn is_save_file(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case("dxs") || e.eq_ignore_ascii_case("sav")
+    })
+}
+
 fn printable_strings(bytes: &[u8]) -> Vec<String> {
     let mut strings = Vec::new();
 
@@ -187,6 +203,22 @@ fn printable_strings(bytes: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovers_dxs_saves_and_subfolders() {
+        let dir = std::env::temp_dir().join(format!("deusexe-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Slot1")).unwrap();
+        let mut bytes = Vec::new();
+        for ch in "PlayerName=Alex Denton".encode_utf16() {
+            bytes.extend_from_slice(&ch.to_le_bytes());
+        }
+        std::fs::write(dir.join("Slot1/SaveInfo.dxs"), &bytes).unwrap();
+        let found = latest(&dir).unwrap();
+        assert_eq!(found.character.as_deref(), Some("Alex Denton"));
+        assert!(is_save_file(Path::new("Save0000.dxs")));
+        assert!(!is_save_file(Path::new("readme.txt")));
+    }
 
     #[test]
     fn finds_utf16_and_ascii_properties() {

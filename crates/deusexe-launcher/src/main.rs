@@ -196,7 +196,7 @@ impl App {
             Ok("downloads") => Tab::Downloads,
             _ => Tab::Settings,
         };
-        let profile = save::latest(&paths.data_dir_or_game_root().join("Save"));
+        let profile = load_latest_profile(&paths, &game_root);
         let logo = Mesh::from_json(LOGO_JSON);
         let logo_texture =
             cc.egui_ctx
@@ -279,7 +279,7 @@ impl App {
         self.install = Some(install);
         self.refresh_mods();
         self.refresh_data_dirs();
-        self.profile = save::latest(&self.paths.data_dir_or_game_root().join("Save"));
+        self.profile = load_latest_profile(&self.paths, &self.game_root);
         if let Err(error) = save_launcher_dir(&self.config_path, &self.game_root) {
             self.error = Some(format!("Game found, but could not save it: {error}"));
         } else {
@@ -1057,7 +1057,7 @@ impl App {
             });
 
             if refresh {
-                self.profile = save::latest(&self.paths.data_dir_or_game_root().join("Save"));
+                self.profile = load_latest_profile(&self.paths, &self.game_root);
             }
         });
     }
@@ -1662,6 +1662,33 @@ fn mod_executable(dir: &Path) -> Option<PathBuf> {
         .collect();
     found.sort();
     found.into_iter().next()
+}
+
+fn load_latest_profile(paths: &GamePaths, game_root: &Path) -> Option<save::SaveProfile> {
+    let mut candidates = Vec::new();
+    if let Some(dir) = std::env::var_os("DEUSEXE_SAVE_DIR") {
+        candidates.push(PathBuf::from(dir));
+    }
+    candidates.push(paths.data_dir_or_game_root().join("Save"));
+    candidates.push(game_root.join("Save"));
+    if let Some(documents) = dirs::document_dir() {
+        candidates.push(documents.join("Deus Ex").join("Save"));
+        candidates.push(documents.join("My Games").join("Deus Ex").join("Save"));
+    }
+    // Steam Cloud copies live under userdata/<id>/<appid>/remote.
+    for root in platform::steam_roots() {
+        if let Ok(users) = std::fs::read_dir(root.join("userdata")) {
+            for user in users.flatten() {
+                candidates.push(user.path().join("6910").join("remote").join("Save"));
+            }
+        }
+    }
+    candidates.sort();
+    candidates.dedup();
+    candidates
+        .iter()
+        .filter_map(|dir| save::latest(dir))
+        .max_by_key(|profile| profile.modified)
 }
 
 fn load_saved_game_dir(path: &Path) -> Option<PathBuf> {
