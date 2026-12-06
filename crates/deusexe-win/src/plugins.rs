@@ -3,13 +3,12 @@
 use std::path::Path;
 
 use deusexe_plugin::{Context, EntryFn};
-use windows_sys::Win32::Foundation::{FreeLibrary, GetLastError, HMODULE};
+use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
 };
 
 pub struct Plugin {
-    module: HMODULE,
     entry: Option<EntryFn>,
 }
 
@@ -46,7 +45,10 @@ impl Plugin {
             unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, EntryFn>(proc) }
         });
 
-        Ok(Self { module, entry })
+        // Deliberately no FreeLibrary: a plugin lives as long as the process.
+        // Freeing it at shutdown can run static destructors after engine
+        // objects are gone; process exit unloads it safely.
+        Ok(Self { entry })
     }
 
     pub fn has_entrypoint(&self) -> bool {
@@ -58,14 +60,6 @@ impl Plugin {
     pub fn notify(&self, abi_version: u32, context: &Context) {
         if let Some(entry) = self.entry {
             unsafe { entry(abi_version, context) }
-        }
-    }
-}
-
-impl Drop for Plugin {
-    fn drop(&mut self) {
-        unsafe {
-            FreeLibrary(self.module);
         }
     }
 }

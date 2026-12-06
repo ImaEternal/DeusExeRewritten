@@ -418,6 +418,23 @@ impl App {
         };
         #[cfg(windows)]
         {
+            let mod_launch = mod_launcher(&install.game_root, &self.settings.active_mod);
+            if let Some(launch) = mod_launch {
+                let result = std::process::Command::new(&launch)
+                    .current_dir(launch.parent().unwrap_or(&install.game_root))
+                    .spawn();
+                return match result {
+                    Ok(_) => {
+                        self.error = None;
+                        self.notice = Some(format!("Started {}.", launch.display()));
+                    }
+                    Err(error) => {
+                        self.notice = None;
+                        self.error =
+                            Some(format!("Could not launch {}: {error}", launch.display()));
+                    }
+                };
+            }
             let steam = platform::is_steam_install(install);
             let result = if steam {
                 let mut command = if let Some(steam_exe) = platform::steam_executable() {
@@ -517,7 +534,7 @@ impl App {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let size = egui::vec2(340.0, 180.0);
+                let size = egui::vec2(280.0, 145.0);
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 ui.painter().image(
                     self.logo_texture.id(),
@@ -527,6 +544,8 @@ impl App {
                 );
             });
         });
+        ui.add_space(10.0);
+        ui.separator();
     }
 
     fn settings_ui(&mut self, ui: &mut Ui) {
@@ -1080,31 +1099,35 @@ impl App {
                         if let Some(description) = &profile.description {
                             ui.label(RichText::new(description).size(13.0).color(CYAN));
                         }
-                        if let Some(map) = &profile.map_name {
-                            ui.label(RichText::new(format!("Map: {map}")).size(10.0).color(DIM));
-                        }
-                        ui.label(
-                            RichText::new(format!(
-                                "{}  ·  latest save  ·  {}",
-                                profile
-                                    .path
-                                    .file_name()
-                                    .and_then(|n| n.to_str())
-                                    .unwrap_or("save"),
-                                deusexe_core::crashfmt::timestamp(profile.modified)
-                            ))
-                            .size(10.0)
-                            .color(DIM),
+                        ui.add_space(12.0);
+                        detail_row(
+                            ui,
+                            "Save",
+                            profile
+                                .path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("save"),
                         );
-                        ui.add_space(10.0);
+                        if let Some(map) = &profile.map_name {
+                            detail_row(ui, "Map", map);
+                        }
+                        detail_row(
+                            ui,
+                            "Body",
+                            profile.mesh.as_deref().unwrap_or(if female {
+                                "DeusExCharacters.GFM_Trench"
+                            } else {
+                                "DeusExCharacters.GM_Trench"
+                            }),
+                        );
+                        detail_row(
+                            ui,
+                            "Played",
+                            &deusexe_core::crashfmt::timestamp(profile.modified),
+                        );
                         if profile.stats.is_empty() {
-                            ui.label(
-                                RichText::new(
-                                    "No changed stats stored in this save (defaults are implicit).",
-                                )
-                                .color(DIM)
-                                .size(11.0),
-                            );
+                            detail_row(ui, "Stats", "unchanged from class defaults");
                         } else {
                             egui::Grid::new("profile_stats")
                                 .num_columns(2)
@@ -1117,19 +1140,6 @@ impl App {
                                     }
                                 });
                         }
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "Body: {}",
-                                profile.mesh.as_deref().unwrap_or(if female {
-                                    "DeusExCharacters.GFM_Trench"
-                                } else {
-                                    "DeusExCharacters.GM_Trench"
-                                })
-                            ))
-                            .color(DIM)
-                            .size(9.0),
-                        );
                     }
                     None => {
                         ui.label(RichText::new("No save file found").size(22.0).color(DIM));
@@ -1158,7 +1168,7 @@ impl App {
                         .stroke(Stroke::new(1.0f32, LINE))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
-                            ui.add(egui::Image::new((texture.id(), egui::vec2(240.0, 330.0))));
+                            ui.add(egui::Image::new((texture.id(), egui::vec2(232.0, 312.0))));
                             ui.label(
                                 RichText::new("LATEST SAVE  ·  LIVE MODEL")
                                     .size(8.0)
@@ -1168,15 +1178,18 @@ impl App {
                 });
             });
 
-            ui.add_space(12.0);
+            ui.add_space(10.0);
             ui.label(RichText::new("Save file/folder").color(DIM).size(11.0));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.save_path_input)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("select a .dxs file or a slot folder"),
-            );
             ui.horizontal(|ui| {
-                if ui.button("LOAD SELECTED SAVE").clicked() {
+                let width = (ui.available_width() - 300.0).max(220.0);
+                let path_response = ui.add(
+                    egui::TextEdit::singleline(&mut self.save_path_input)
+                        .desired_width(width)
+                        .font(FontId::new(11.0, egui::FontFamily::Proportional))
+                        .hint_text("select a .dxs file or a slot folder"),
+                );
+                path_response.on_hover_text(&self.save_path_input);
+                if ui.button("LOAD SAVE").clicked() {
                     let path = PathBuf::from(self.save_path_input.trim());
                     self.profile = if path.is_dir() {
                         save::latest(&path)
@@ -1192,10 +1205,10 @@ impl App {
                         self.notice = Some("Save loaded.".into());
                     }
                 }
-                if ui.button("REFRESH PROFILE").clicked() {
+                if ui.button("REFRESH").clicked() {
                     refresh = true;
                 }
-                open_save_dir = ui.button("OPEN SAVE FOLDER").clicked();
+                open_save_dir = ui.button("OPEN FOLDER").clicked();
             });
 
             if open_save_dir {
@@ -1287,7 +1300,7 @@ impl eframe::App for App {
         paint_background(ctx, &self.background);
 
         egui::SidePanel::left("nav")
-            .exact_width(172.0)
+            .exact_width(184.0)
             .resizable(false)
             .show_separator_line(false)
             .frame(
@@ -1324,12 +1337,11 @@ impl eframe::App for App {
                 );
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("GAME DIRECTORY").size(8.0).color(AMBER));
-                    ui.label(
-                        RichText::new(self.game_root.display().to_string())
-                            .size(9.0)
-                            .color(DIM),
-                    );
+                    ui.label(RichText::new("GAME DIRECTORY").size(9.0).color(AMBER));
+                    let root = self.game_root.display().to_string();
+                    let short = shorten_path(&root, 30);
+                    ui.label(RichText::new(short).size(10.0).color(DIM))
+                        .on_hover_text(root);
                 });
             });
 
@@ -1643,24 +1655,56 @@ fn install_fonts(ctx: &egui::Context) {
 fn apply_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     let mut visuals = egui::Visuals::dark();
+    let input = Color32::from_rgb(7, 14, 21);
+    let hairline = Color32::from_rgb(34, 56, 72);
+    visuals.dark_mode = true;
     visuals.panel_fill = Color32::TRANSPARENT;
     visuals.window_fill = PANEL;
-    visuals.extreme_bg_color = Color32::from_rgb(4, 9, 14);
+    visuals.window_stroke = Stroke::new(1.0f32, hairline);
+    visuals.extreme_bg_color = input;
     visuals.faint_bg_color = Color32::from_rgb(12, 22, 32);
-    visuals.selection.bg_fill = Color32::from_rgb(40, 90, 115);
+    visuals.code_bg_color = input;
+    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(111, 183, 212, 46);
     visuals.selection.stroke = Stroke::new(1.0f32, CYAN);
+    visuals.hyperlink_color = CYAN;
     visuals.override_text_color = Some(TEXT);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(16, 28, 40);
-    visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(16, 28, 40);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0f32, LINE);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(30, 56, 76);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0f32, CYAN);
-    visuals.widgets.active.bg_fill = Color32::from_rgb(40, 78, 102);
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0f32, CYAN);
+    visuals.window_corner_radius = egui::CornerRadius::same(2);
+    visuals.menu_corner_radius = egui::CornerRadius::same(2);
+    visuals.widgets.noninteractive.bg_fill = PANEL;
+    visuals.widgets.noninteractive.weak_bg_fill = PANEL;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0f32, hairline);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0f32, TEXT);
+    visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(2);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(30, 52, 66);
+    visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(14, 26, 36);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0f32, hairline);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0f32, TEXT);
+    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(2);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(24, 44, 58);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(24, 44, 58);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0f32, CYAN);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0f32, Color32::WHITE);
+    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(2);
+    visuals.widgets.active.bg_fill = Color32::from_rgb(32, 58, 74);
+    visuals.widgets.active.weak_bg_fill = Color32::from_rgb(32, 58, 74);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0f32, AMBER);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0f32, Color32::WHITE);
+    visuals.widgets.active.corner_radius = egui::CornerRadius::same(2);
+    visuals.widgets.open.bg_fill = PANEL_2;
+    visuals.widgets.open.weak_bg_fill = PANEL_2;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0f32, hairline);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0f32, TEXT);
+    visuals.widgets.open.corner_radius = egui::CornerRadius::same(2);
     style.visuals = visuals;
-    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    ctx.set_theme(egui::Theme::Dark);
+    style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+    style.spacing.button_padding = egui::vec2(14.0, 7.0);
+    style.spacing.interact_size = egui::vec2(40.0, 30.0);
+    style.spacing.scroll.floating = false;
+    style.spacing.scroll.foreground_color = false;
+    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.bar_inner_margin = 3.0;
+    style.spacing.scroll.bar_outer_margin = 2.0;
     style.text_styles.insert(
         egui::TextStyle::Heading,
         FontId::new(28.0, egui::FontFamily::Name("heading".into())),
@@ -1673,7 +1717,25 @@ fn apply_theme(ctx: &egui::Context) {
         egui::TextStyle::Button,
         FontId::new(13.0, egui::FontFamily::Proportional),
     );
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        FontId::new(11.0, egui::FontFamily::Proportional),
+    );
     ctx.set_style(style);
+}
+fn shorten_path(path: &str, max: usize) -> String {
+    if path.chars().count() <= max {
+        return path.to_owned();
+    }
+    let tail: String = path
+        .chars()
+        .rev()
+        .take(max.saturating_sub(3))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("...{tail}")
 }
 
 fn paint_background(ctx: &egui::Context, background: &TextureHandle) {
@@ -1683,25 +1745,26 @@ fn paint_background(ctx: &egui::Context, background: &TextureHandle) {
         background.id(),
         rect,
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        Color32::from_white_alpha(120),
+        Color32::from_white_alpha(96),
     );
-    painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(3, 7, 12, 185));
+    painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(3, 7, 12, 196));
     let mut y = rect.top();
     while y < rect.bottom() {
         painter.line_segment(
             [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(150, 220, 255, 8)),
+            Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(150, 220, 255, 4)),
         );
         y += 4.0;
     }
 }
 
 fn panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    ui.add_space(6.0);
+    ui.add_space(10.0);
     egui::Frame::new()
         .fill(PANEL)
         .stroke(Stroke::new(1.0f32, LINE))
-        .inner_margin(egui::Margin::symmetric(14, 12))
+        .corner_radius(egui::CornerRadius::same(2))
+        .inner_margin(egui::Margin::symmetric(20, 16))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -1713,11 +1776,25 @@ fn panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
                         .color(Color32::from_rgb(159, 182, 198)),
                 );
             });
-            ui.add_space(4.0);
-            ui.separator();
             ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(12.0);
             add(ui);
         });
+}
+
+fn detail_row(ui: &mut Ui, label: &str, value: &str) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(64.0, 20.0),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.label(RichText::new(label).color(DIM).size(10.0));
+            },
+        );
+        ui.add_space(10.0);
+        ui.label(RichText::new(value).color(TEXT).size(12.0));
+    });
 }
 
 fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
@@ -1739,17 +1816,26 @@ fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
 fn nav_item(ui: &mut Ui, tab: &mut Tab, value: Tab, label: &str, icon: Icon) {
     let selected = *tab == value;
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 34.0), egui::Sense::click());
-    let color = if selected { CYAN } else { DIM };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 38.0), egui::Sense::click());
+    let color = if selected {
+        Color32::WHITE
+    } else if response.hovered() {
+        TEXT
+    } else {
+        DIM
+    };
     if selected {
+        ui.painter()
+            .rect_filled(rect, 2.0, Color32::from_rgb(16, 33, 45));
+        ui.painter().line_segment(
+            [rect.left_top(), rect.left_bottom()],
+            Stroke::new(2.0f32, AMBER),
+        );
+    } else if response.hovered() {
         ui.painter().rect_filled(
             rect,
             2.0,
-            Color32::from_rgba_unmultiplied(111, 183, 212, 24),
-        );
-        ui.painter().line_segment(
-            [rect.left_top(), rect.left_bottom()],
-            Stroke::new(2.0f32, CYAN),
+            Color32::from_rgba_unmultiplied(111, 183, 212, 12),
         );
     }
     let icon_rect = egui::Rect::from_center_size(
@@ -1761,7 +1847,7 @@ fn nav_item(ui: &mut Ui, tab: &mut Tab, value: Tab, label: &str, icon: Icon) {
         egui::pos2(rect.left() + 36.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::new(11.0, egui::FontFamily::Proportional),
+        FontId::new(12.0, egui::FontFamily::Proportional),
         color,
     );
     if response.clicked() {
@@ -2025,4 +2111,31 @@ fn decode_texture_opt(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<T
 
 fn sys(paths: &GamePaths) -> PathBuf {
     paths.system_dir.clone()
+}
+
+/// Mods such as TNM and Revision ship their own `Launch.exe`; it sets up
+/// state that a bare `-gamename` launch does not.
+fn mod_launcher(game_root: &Path, active_mod: &str) -> Option<PathBuf> {
+    if active_mod.is_empty() {
+        return None;
+    }
+    let launch = game_root.join(active_mod).join("Launch.exe");
+    launch.is_file().then_some(launch)
+}
+
+#[cfg(test)]
+mod launcher_tests {
+    use super::*;
+
+    #[test]
+    fn finds_a_mod_launcher_only_when_two_components_exist() {
+        let dir = std::env::temp_dir().join(format!("deusexe-launch-test-{}", std::process::id()));
+        let mod_dir = dir.join("TNM");
+        std::fs::create_dir_all(&mod_dir).unwrap();
+        assert_eq!(mod_launcher(&dir, ""), None);
+        assert_eq!(mod_launcher(&dir, "TNM"), None);
+        std::fs::write(mod_dir.join("Launch.exe"), b"").unwrap();
+        assert_eq!(mod_launcher(&dir, "TNM"), Some(mod_dir.join("Launch.exe")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
