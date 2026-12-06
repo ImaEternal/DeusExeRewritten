@@ -96,6 +96,60 @@ pub const MODS: &[ModEntry] = &[
         note: "Inno Setup installer",
     },
     ModEntry {
+        id: "redsun",
+        name: "Redsun 2020",
+        blurb: "Total conversion set in Japan with a new campaign and weapons.",
+        page: "https://www.moddb.com/mods/redsun-2020",
+        download_id: None,
+        automatic: true,
+        note: "RSS latest release",
+    },
+    ModEntry {
+        id: "cassandra",
+        name: "The Cassandra Project",
+        blurb: "Classic spy-themed demo with realistic weapons and new levels.",
+        page: "https://www.moddb.com/mods/the-cassandra-project",
+        download_id: None,
+        automatic: true,
+        note: "RSS latest release",
+    },
+    ModEntry {
+        id: "terminus",
+        name: "Terminus Machina",
+        blurb: "Hard post-apocalyptic total conversion with crafting and new skills.",
+        page: "https://www.moddb.com/mods/terminus-machina",
+        download_id: None,
+        automatic: true,
+        note: "RSS latest release",
+    },
+    ModEntry {
+        id: "hatchet",
+        name: "Hatchet",
+        blurb: "Heavy-duty conversion mod with its own campaign.",
+        page: "https://www.moddb.com/mods/hatchet",
+        download_id: None,
+        automatic: true,
+        note: "RSS latest release",
+    },
+    ModEntry {
+        id: "augmentique",
+        name: "Augmentique",
+        blurb: "Unlock and equip outfits for male and female JC.",
+        page: "https://www.moddb.com/mods/augmentique",
+        download_id: None,
+        automatic: true,
+        note: "RSS latest release",
+    },
+    ModEntry {
+        id: "biomod",
+        name: "BioMod",
+        blurb: "Shifter-based gameplay overhaul with automatic augmentations.",
+        page: "https://www.moddb.com/mods/biomod",
+        download_id: None,
+        automatic: true,
+        note: "RSS latest release",
+    },
+    ModEntry {
         id: "nihilum",
         name: "Deus Ex: Nihilum",
         blurb: "Narrative-focused mod with new maps, characters and choices.",
@@ -164,10 +218,14 @@ mod tests {
     }
 
     #[test]
-    fn automatic_entries_have_a_file_id() {
+    fn automatic_entries_have_a_page() {
         for entry in MODS {
             if entry.automatic {
-                assert!(entry.download_id.is_some(), "{}", entry.id);
+                assert!(
+                    entry.page.starts_with("https://www.moddb.com/mods/"),
+                    "{}",
+                    entry.id
+                );
             }
         }
     }

@@ -255,9 +255,14 @@ impl Mesh {
                         continue;
                     }
                     depth[index] = z;
-                    let r = (texel[0] as f32 * light * tint[0]).min(255.0) as u8;
-                    let g = (texel[1] as f32 * light * tint[1]).min(255.0) as u8;
-                    let b = (texel[2] as f32 * light * tint[2]).min(255.0) as u8;
+                    let specular = normal[2].abs().powf(24.0) * 0.75;
+                    let rim = (1.0 - normal[2].abs()).powf(3.0) * 0.28;
+                    let r = (texel[0] as f32 * light * tint[0] + 255.0 * specular + 80.0 * rim)
+                        .min(255.0) as u8;
+                    let g = (texel[1] as f32 * light * tint[1] + 255.0 * specular + 95.0 * rim)
+                        .min(255.0) as u8;
+                    let b = (texel[2] as f32 * light * tint[2] + 255.0 * specular + 115.0 * rim)
+                        .min(255.0) as u8;
                     pixels[index] = Color32::from_rgba_premultiplied(r, g, b, texel[3]);
                 }
             }

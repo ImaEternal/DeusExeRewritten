@@ -28,7 +28,6 @@ const PLAYER_MALE_ATLAS: &[u8] = include_bytes!("../assets/player/male_atlas.png
 const PLAYER_FEMALE_JSON: &str = include_str!("../assets/player/female.json");
 const PLAYER_FEMALE_ATLAS: &[u8] = include_bytes!("../assets/player/female_atlas.png");
 const RAJDHANI: &[u8] = include_bytes!("../assets/fonts/Rajdhani-Medium.ttf");
-const RAJDHANI_BOLD: &[u8] = include_bytes!("../assets/fonts/Rajdhani-SemiBold.ttf");
 const CHAKRA: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Medium.ttf");
 const ORBITRON: &[u8] = include_bytes!("../assets/fonts/Orbitron[wght].ttf");
 
@@ -65,9 +64,15 @@ struct DirRow {
     checked: bool,
 }
 
+enum JobMsg {
+    Progress(f32),
+    Done(Result<String, String>),
+}
+
 struct Job {
-    rx: Receiver<Result<String, String>>,
+    rx: Receiver<JobMsg>,
     label: String,
+    progress: Option<f32>,
 }
 
 struct App {
@@ -112,7 +117,7 @@ impl App {
 
         let (system_dir, documents, install) = match std::env::var_os("DEUSEXE_SYSTEM_DIR") {
             Some(dir) => (PathBuf::from(dir), dirs::document_dir(), None),
-            None => match platform::discover(None) {
+            None => match platform::detect_from_exe().or_else(|| platform::discover(None)) {
                 Some(install) => (
                     install.system_dir.clone(),
                     Some(install.documents_dir.clone()),
@@ -255,40 +260,45 @@ impl App {
     fn start_job(
         &mut self,
         label: impl Into<String>,
-        work: impl FnOnce() -> Result<String, String> + Send + 'static,
+        work: impl FnOnce(&std::sync::mpsc::Sender<JobMsg>) -> Result<String, String> + Send + 'static,
     ) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(work());
+            let result = work(&tx);
+            let _ = tx.send(JobMsg::Done(result));
         });
         self.job = Some(Job {
             rx,
             label: label.into(),
+            progress: None,
         });
     }
 
     fn poll_job(&mut self, ctx: &egui::Context) {
-        let Some(job) = &self.job else {
+        let Some(mut job) = self.job.take() else {
             return;
         };
         match job.rx.try_recv() {
-            Ok(Ok(message)) => {
+            Ok(JobMsg::Progress(value)) => {
+                job.progress = Some(value.clamp(0.0, 1.0));
+                self.job = Some(job);
+                ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            }
+            Ok(JobMsg::Done(Ok(message))) => {
                 self.notice = Some(message);
                 self.error = None;
-                self.job = None;
                 self.refresh_mods();
             }
-            Ok(Err(error)) => {
+            Ok(JobMsg::Done(Err(error))) => {
                 self.error = Some(error);
                 self.notice = None;
-                self.job = None;
             }
             Err(TryRecvError::Empty) => {
+                self.job = Some(job);
                 ctx.request_repaint_after(std::time::Duration::from_millis(150));
             }
             Err(TryRecvError::Disconnected) => {
                 self.error = Some("Installer stopped unexpectedly.".into());
-                self.job = None;
             }
         }
     }
@@ -378,7 +388,14 @@ impl App {
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let size = egui::vec2(430.0, 230.0);
-                ui.add(egui::Image::new((self.logo_texture.id(), size)));
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                ui.painter().image(
+                    self.logo_texture.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                draw_lightning(ui.painter(), rect, self.logo_time);
             });
         });
     }
@@ -550,40 +567,48 @@ impl App {
             ui.add_space(8.0);
             let mut use_mod: Option<String> = None;
             let mut remove_mod: Option<String> = None;
+            let mut run_exe: Option<PathBuf> = None;
 
-            egui::Grid::new("mods")
-                .num_columns(3)
-                .striped(false)
-                .show(ui, |ui| {
-                    mod_row(
-                        ui,
-                        "Base game",
-                        "Original campaign",
-                        self.settings.active_mod.is_empty(),
-                        || {
-                            use_mod = Some(String::new());
-                        },
-                        None,
-                        &mut remove_mod,
-                    );
-                    for installed in &self.mods {
-                        let active = self
-                            .settings
-                            .active_mod
-                            .eq_ignore_ascii_case(&installed.name);
-                        let name = installed.name.clone();
-                        mod_row(
-                            ui,
-                            &installed.name,
-                            &installed.path.display().to_string(),
-                            active,
-                            || use_mod = Some(name.clone()),
-                            Some(&installed.name),
-                            &mut remove_mod,
-                        );
-                    }
-                });
+            mod_card(
+                ui,
+                "Base game",
+                "Original campaign",
+                self.settings.active_mod.is_empty(),
+                false,
+                None,
+                || use_mod = Some(String::new()),
+                &mut remove_mod,
+                &mut run_exe,
+            );
+            for installed in &self.mods {
+                let active = self
+                    .settings
+                    .active_mod
+                    .eq_ignore_ascii_case(&installed.name);
+                let name = installed.name.clone();
+                let exe = mod_executable(&installed.path);
+                mod_card(
+                    ui,
+                    &installed.name,
+                    &installed.path.display().to_string(),
+                    active,
+                    true,
+                    exe.as_deref(),
+                    || use_mod = Some(name.clone()),
+                    &mut remove_mod,
+                    &mut run_exe,
+                );
+            }
 
+            if let Some(path) = run_exe {
+                match std::process::Command::new(&path)
+                    .current_dir(path.parent().unwrap_or(&self.game_root))
+                    .spawn()
+                {
+                    Ok(_) => self.notice = Some(format!("Started {}.", path.display())),
+                    Err(error) => self.error = Some(format!("Could not start mod: {error}")),
+                }
+            }
             if let Some(name) = use_mod {
                 self.settings.active_mod = name.clone();
                 if let Err(error) = persist(&self.paths, &self.settings) {
@@ -620,7 +645,7 @@ impl App {
                 if name.is_empty() || !archive.is_file() {
                     self.error = Some("Enter a folder name and an existing archive path.".into());
                 } else {
-                    self.start_job(format!("Installing {name}…"), move || {
+                    self.start_job(format!("Installing {name}…"), move |_| {
                         download::install_archive(&game_root, &name, &archive)
                             .map(|path| format!("Installed {name} into {}.", path.display()))
                     });
@@ -724,6 +749,7 @@ impl App {
     }
 
     fn downloads_ui(&mut self, ui: &mut Ui) {
+        let mut activate: Option<String> = None;
         panel(ui, "POPULAR MODS", |ui| {
             ui.label(
                 RichText::new(
@@ -754,21 +780,46 @@ impl App {
                                         );
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if installed.is_some() {
-                                            ui.label(
-                                                RichText::new("INSTALLED").color(GREEN).size(10.0),
-                                            );
+                                        if let Some(installed) = &installed {
+                                            if self
+                                                .settings
+                                                .active_mod
+                                                .eq_ignore_ascii_case(installed)
+                                            {
+                                                ui.label(
+                                                    RichText::new("ACTIVE").color(GREEN).size(10.0),
+                                                );
+                                            } else if ui.button("ACTIVATE").clicked() {
+                                                activate = Some(installed.clone());
+                                            }
                                         } else if entry.automatic {
                                             if ui.button("INSTALL").clicked() {
                                                 let game_root = self.game_root.clone();
                                                 let folder = catalog::folder_name(entry);
                                                 let name = entry.name.to_owned();
-                                                let id = entry.download_id.unwrap_or_default();
+                                                let page = entry.page;
+                                                let id = entry.download_id;
                                                 self.start_job(
                                                     format!("Installing {name}…"),
-                                                    move || {
-                                                        download::moddb_install(
-                                                            &game_root, &folder, id,
+                                                    move |tx| {
+                                                        let file_id = match id {
+                                                            Some(id) => id,
+                                                            None => download::latest_file_id(page)?,
+                                                        };
+                                                        let tx = tx.clone();
+                                                        download::moddb_install_with_progress(
+                                                            &game_root,
+                                                            &folder,
+                                                            file_id,
+                                                            move |read, total| {
+                                                                if total > 0 {
+                                                                    let _ =
+                                                                        tx.send(JobMsg::Progress(
+                                                                            read as f32
+                                                                                / total as f32,
+                                                                        ));
+                                                                }
+                                                            },
                                                         )
                                                         .map(|path| {
                                                             format!(
@@ -913,6 +964,13 @@ impl App {
                 ui.spinner();
                 ui.label(RichText::new(&job.label).color(CYAN));
             });
+            if let Some(progress) = job.progress {
+                ui.add(
+                    egui::ProgressBar::new(progress)
+                        .desired_width(ui.available_width())
+                        .text(format!("{:.0}%", progress * 100.0)),
+                );
+            }
         }
         if let Some(notice) = &self.notice {
             ui.label(RichText::new(notice).color(GREEN));
@@ -927,8 +985,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.logo_time += dt;
-        let spin = (self.logo_time * 0.7).sin() * 0.55;
-        let image = self.logo.render(spin, 460, 230);
+        let image = self.logo.render(self.logo_time * 0.9, 460, 230);
         self.logo_texture.set(image, TextureOptions::LINEAR);
         self.player_time += dt;
         let female = self.profile.as_ref().is_some_and(|p| p.female);
@@ -958,6 +1015,8 @@ impl eframe::App for App {
 
         egui::SidePanel::left("nav")
             .exact_width(196.0)
+            .resizable(false)
+            .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgba_unmultiplied(6, 11, 18, 220))
@@ -1033,7 +1092,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 820.0])
-            .with_min_inner_size([900.0, 600.0])
+            .with_resizable(false)
+            .with_maximize_button(false)
             .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default()),
         ..Default::default()
     };
@@ -1274,10 +1334,6 @@ fn install_fonts(ctx: &egui::Context) {
         egui::FontData::from_static(RAJDHANI).into(),
     );
     fonts.font_data.insert(
-        "rajdhani-bold".to_owned(),
-        egui::FontData::from_static(RAJDHANI_BOLD).into(),
-    );
-    fonts.font_data.insert(
         "chakra".to_owned(),
         egui::FontData::from_static(CHAKRA).into(),
     );
@@ -1299,6 +1355,11 @@ fn install_fonts(ctx: &egui::Context) {
         egui::FontFamily::Name("heading".into()),
         vec!["orbitron".to_owned(), "chakra".to_owned()],
     );
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .insert(0, "chakra".to_owned());
     ctx.set_fonts(fonts);
 }
 
@@ -1336,6 +1397,43 @@ fn apply_theme(ctx: &egui::Context) {
         FontId::new(13.0, egui::FontFamily::Proportional),
     );
     ctx.set_style(style);
+}
+
+fn draw_lightning(painter: &egui::Painter, rect: egui::Rect, time: f32) {
+    let phase = (time * 0.31).fract();
+    if phase > 0.09 {
+        return;
+    }
+    let strength = (1.0 - phase / 0.09).clamp(0.0, 1.0);
+    let mut seed = (time * 10_000.0) as u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / 16_777_216.0
+    };
+    for _ in 0..2 {
+        let start_x = rect.left() + rect.width() * (0.2 + random() * 0.6);
+        let start_y = rect.top() + rect.height() * 0.08;
+        let mut points = vec![egui::pos2(start_x, start_y)];
+        for step in 1..=6 {
+            let y = start_y + rect.height() * 0.72 * step as f32 / 6.0;
+            let x = start_x + (random() - 0.5) * 54.0;
+            points.push(egui::pos2(x, y));
+        }
+        painter.add(egui::Shape::line(
+            points.clone(),
+            Stroke::new(
+                5.0f32,
+                Color32::from_rgba_unmultiplied(90, 200, 255, (30.0 * strength) as u8),
+            ),
+        ));
+        painter.add(egui::Shape::line(
+            points,
+            Stroke::new(
+                1.3f32,
+                Color32::from_rgba_unmultiplied(240, 252, 255, (220.0 * strength) as u8),
+            ),
+        ));
+    }
 }
 
 fn paint_background(ctx: &egui::Context, background: &TextureHandle) {
@@ -1431,35 +1529,68 @@ fn nav_item(ui: &mut Ui, tab: &mut Tab, value: Tab, label: &str, icon: Icon) {
     }
 }
 
-fn mod_row(
+fn mod_card(
     ui: &mut Ui,
     name: &str,
     detail: &str,
     active: bool,
+    removable: bool,
+    exe: Option<&Path>,
     mut use_mod: impl FnMut(),
-    remove: Option<&str>,
     remove_clicked: &mut Option<String>,
+    run_exe: &mut Option<PathBuf>,
 ) {
-    ui.vertical(|ui| {
-        ui.label(RichText::new(name).strong().size(14.0));
-        ui.label(RichText::new(detail).color(DIM).size(10.0));
-    });
-    if active {
-        ui.label(RichText::new("ACTIVE").color(GREEN).size(10.0));
-    } else if ui.button("USE").clicked() {
-        use_mod();
-    }
-    if let Some(name) = remove {
-        if ui
-            .add(egui::Button::new(RichText::new("REMOVE").color(RED)))
-            .clicked()
-        {
-            *remove_clicked = Some(name.to_owned());
-        }
-    } else {
-        ui.label("");
-    }
-    ui.end_row();
+    egui::Frame::new()
+        .fill(PANEL_2)
+        .stroke(Stroke::new(1.0f32, LINE))
+        .inner_margin(egui::Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(name).strong().size(15.0));
+                    ui.label(RichText::new(detail).color(DIM).size(10.0));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if active {
+                        ui.label(RichText::new("ACTIVE").color(GREEN).size(10.0));
+                    } else if ui.button("USE").clicked() {
+                        use_mod();
+                    }
+                    if let Some(exe) = exe {
+                        if ui.button("RUN EXE").clicked() {
+                            *run_exe = Some(exe.to_path_buf());
+                        }
+                    }
+                    if removable
+                        && ui
+                            .add(egui::Button::new(RichText::new("REMOVE").color(RED)))
+                            .clicked()
+                    {
+                        *remove_clicked = Some(name.to_owned());
+                    }
+                });
+            });
+        });
+    ui.add_space(6.0);
+}
+
+fn mod_executable(dir: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                && !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    let n = n.to_ascii_lowercase();
+                    n.contains("unins") || n.contains("setup") || n.contains("install")
+                })
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next()
 }
 
 fn load_settings(paths: &GamePaths) -> Settings {

@@ -14,7 +14,7 @@ deusexe-modkit = { path = "../deusexe-modkit" }
 deusexe-platform = { path = "../deusexe-platform" }
 dirs = "6"
 egui = "0.31"
-eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+eframe = { version = "0.31", default-features = false, features = ["glow", "x11", "wayland"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

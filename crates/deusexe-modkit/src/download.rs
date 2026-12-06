@@ -5,7 +5,7 @@
 //! without a session, so a curated file id is enough for a one-click install.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -101,6 +101,16 @@ fn resolve_file_at(base: &str, id: u32) -> Result<String, String> {
 /// Downloads `url` (following ModDB's mirror redirect) and returns the final
 /// URL, which is also where the file name and format come from.
 pub fn download(url: &str, dest: &Path) -> Result<String, String> {
+    download_with_progress(url, dest, |_, _| {})
+}
+
+/// Downloads with byte progress. `total` is 0 when the server did not send a
+/// Content-Length.
+pub fn download_with_progress(
+    url: &str,
+    dest: &Path,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<String, String> {
     let response = ureq::get(url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "*/*")
@@ -119,10 +129,28 @@ pub fn download(url: &str, dest: &Path) -> Result<String, String> {
     {
         return Err("archive is larger than the 4 GiB limit".into());
     }
-    let mut reader = response.into_reader().take(MAX_ARCHIVE + 1);
+    let total = response
+        .header("content-length")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let mut reader = response.into_reader();
     let mut out = File::create(dest).map_err(|e| format!("cannot create download: {e}"))?;
-    let written =
-        std::io::copy(&mut reader, &mut out).map_err(|e| format!("download interrupted: {e}"))?;
+    let mut written = 0u64;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut reader, &mut buffer)
+            .map_err(|e| format!("download interrupted: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        out.write_all(&buffer[..read])
+            .map_err(|e| format!("download interrupted: {e}"))?;
+        written += read as u64;
+        if written > MAX_ARCHIVE {
+            break;
+        }
+        progress(written, total);
+    }
     if written > MAX_ARCHIVE {
         let _ = std::fs::remove_file(dest);
         return Err("archive is larger than the 4 GiB limit".into());
@@ -132,7 +160,16 @@ pub fn download(url: &str, dest: &Path) -> Result<String, String> {
 
 /// One-click install from a curated ModDB file id.
 pub fn moddb_install(game_root: &Path, mod_name: &str, file_id: u32) -> Result<PathBuf, String> {
-    moddb_install_at(MODDB, game_root, mod_name, file_id)
+    moddb_install_with_progress(game_root, mod_name, file_id, |_, _| {})
+}
+
+pub fn moddb_install_with_progress(
+    game_root: &Path,
+    mod_name: &str,
+    file_id: u32,
+    progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    moddb_install_at(MODDB, game_root, mod_name, file_id, progress)
 }
 
 fn moddb_install_at(
@@ -140,11 +177,12 @@ fn moddb_install_at(
     game_root: &Path,
     mod_name: &str,
     file_id: u32,
+    progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
     let mirror = resolve_file_at(base, file_id)?;
     let temp = TempDir::new("download")?;
     let archive = temp.path().join("mod.download");
-    let final_url = download(&mirror, &archive)?;
+    let final_url = download_with_progress(&mirror, &archive, progress)?;
     let extension = match format_for(&final_url) {
         Format::Zip => "zip",
         Format::SevenZip => "7z",
@@ -157,6 +195,62 @@ fn moddb_install_at(
     std::fs::rename(&archive, &named).map_err(|e| format!("cannot prepare archive: {e}"))?;
     install_archive(game_root, mod_name, &named)
         .map_err(|error| format!("{error} (downloaded {final_url})"))
+}
+
+/// Latest release id from the mod's public download RSS feed. Used for
+/// catalog entries whose primary file is not curated.
+pub fn latest_file_id(page_url: &str) -> Result<u32, String> {
+    let slug = page_url
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    let feed = format!("https://rss.moddb.com/mods/{slug}/downloads/feed/rss.xml");
+    let xml = fetch_text(&feed)?;
+    let mut fallback = None;
+    for item in xml.split("<item>").skip(1) {
+        let Some(end) = item.find("</item>") else {
+            continue;
+        };
+        let item = &item[..end];
+        let title_start = item.find("<title>").map(|i| i + 7);
+        let title_end = item.find("</title>");
+        let title = match (title_start, title_end) {
+            (Some(start), Some(end)) if end > start => item[start..end].to_ascii_lowercase(),
+            _ => String::new(),
+        };
+        let Some(guid_start) = item.find("<guid") else {
+            continue;
+        };
+        let Some(guid_open) = item[guid_start..].find('>') else {
+            continue;
+        };
+        let after = &item[guid_start + guid_open + 1..];
+        let Some(guid_end) = after.find('<') else {
+            continue;
+        };
+        let guid = after[..guid_end].trim();
+        let Some(id_text) = guid.strip_prefix("downloads") else {
+            continue;
+        };
+        let digits: String = id_text.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(id) = digits.parse::<u32>() else {
+            continue;
+        };
+        fallback.get_or_insert(id);
+        let preferred = title.contains("full")
+            || title.contains("release")
+            || title.contains("1.0")
+            || title.contains("v1");
+        let discouraged = title.contains("patch")
+            || title.contains("update")
+            || title.contains("demo")
+            || title.contains("sdk");
+        if preferred && !discouraged {
+            return Ok(id);
+        }
+    }
+    fallback.ok_or_else(|| format!("no downloads listed for {slug}"))
 }
 
 pub fn format_for(url: &str) -> Format {
@@ -659,7 +753,7 @@ mod tests {
     fn resolves_mirror_and_installs_end_to_end() {
         let (base, server) = serve_moddb();
         let game = temp("e2e");
-        let installed = moddb_install_at(&base, &game, "TestMod", 7).unwrap();
+        let installed = moddb_install_at(&base, &game, "TestMod", 7, |_, _| {}).unwrap();
         assert!(installed.join("System/TestMod.u").is_file());
         assert!(installed.join("Textures/Test.utx").is_file());
         drop(server);
@@ -844,5 +938,17 @@ mod tests {
             count
         );
         assert!(count > 0);
+    }
+}
+
+#[cfg(test)]
+mod rss_tests {
+    use super::*;
+    #[test]
+    #[ignore = "network: resolves a ModDB RSS release"]
+    fn live_rss_latest() {
+        let id = latest_file_id("https://www.moddb.com/mods/augmentique").unwrap();
+        println!("augmentique latest file id: {id}");
+        assert!(id > 0);
     }
 }

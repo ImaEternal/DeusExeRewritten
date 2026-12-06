@@ -47,6 +47,28 @@ impl Install {
     }
 }
 
+/// Finds the install from the running executable's location: either the
+/// launcher sits in `System`, or next to a `System` folder.
+pub fn detect_from_exe() -> Option<Install> {
+    let exe = std::env::current_exe().ok()?;
+    detect_in_dir(exe.parent()?)
+}
+
+fn detect_in_dir(dir: &Path) -> Option<Install> {
+    let system = if dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("System"))
+    {
+        dir.to_path_buf()
+    } else if dir.join("System").join("DeusEx.exe").is_file() {
+        dir.join("System")
+    } else {
+        return None;
+    };
+    let root = system.parent()?.to_path_buf();
+    Install::new(root, Source::Explicit)
+}
+
 pub fn discover(explicit: Option<&Path>) -> Option<Install> {
     if let Some(dir) = explicit {
         return Install::new(dir.to_path_buf(), Source::Explicit);
@@ -224,6 +246,17 @@ mod tests {
         assert_eq!(install.system_dir, system);
         assert_eq!(install.executable, system.join("DeusEx.exe"));
         assert!(install.documents_game_dir().ends_with("Deus Ex"));
+    }
+
+    #[test]
+    fn detects_a_launcher_inside_system() {
+        let root = temp_dir("exe-detect");
+        let system = root.join("System");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("DeusEx.exe"), b"stub").unwrap();
+        let install = detect_in_dir(&system).unwrap();
+        assert_eq!(install.game_root, root);
+        assert_eq!(install.system_dir, system);
     }
 
     #[test]
