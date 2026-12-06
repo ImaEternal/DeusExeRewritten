@@ -82,6 +82,50 @@ pub fn install_release(
     result
 }
 
+/// Notes what is about to be written at `relative` under `dest`: copies the
+/// file it will replace into `backup/files`, records it in `manifest`, and
+/// returns the path to write.
+fn prepare(
+    dest: &Path,
+    backup: &Path,
+    relative: &Path,
+    manifest: &mut Manifest,
+) -> Result<PathBuf, String> {
+    let target = dest.join(relative);
+    let key = relative.to_string_lossy().replace('\\', "/");
+    if target.is_file() {
+        let saved = backup.join("files").join(relative);
+        if !saved.exists() {
+            fs::create_dir_all(saved.parent().unwrap_or(backup)).map_err(|e| e.to_string())?;
+            fs::copy(&target, &saved).map_err(|e| format!("cannot back up {key}: {e}"))?;
+        }
+        manifest.replaced.push(key);
+    } else if target.exists() {
+        return Err(format!("{key} is a folder in the game"));
+    } else {
+        manifest.created.push(key);
+    }
+    fs::create_dir_all(target.parent().unwrap_or(dest)).map_err(|e| e.to_string())?;
+    Ok(target)
+}
+
+/// Writes the manifest, or rolls everything back when `result` failed.
+fn finish(
+    result: Result<(), String>,
+    dest: &Path,
+    backup: &Path,
+    manifest: Manifest,
+) -> Result<Manifest, String> {
+    match result.and_then(|()| manifest.write(backup)) {
+        Ok(()) => Ok(manifest),
+        Err(error) => {
+            let _ = restore(dest, backup, &manifest);
+            let _ = fs::remove_dir_all(backup);
+            Err(error)
+        }
+    }
+}
+
 /// Unpacks `archive` (a zip) into `dest`. Replaced files go to `backup/files`.
 /// On any failure everything already written is rolled back.
 pub fn install_zip(
@@ -116,37 +160,49 @@ pub fn install_zip(
             if total > MAX_BYTES {
                 return Err("the patch is larger than 2 GiB unpacked".into());
             }
-            let target = dest.join(&relative);
-            let key = relative.to_string_lossy().replace('\\', "/");
-            if target.is_file() {
-                let saved = backup.join("files").join(&relative);
-                if !saved.exists() {
-                    fs::create_dir_all(saved.parent().unwrap_or(backup))
-                        .map_err(|e| e.to_string())?;
-                    fs::copy(&target, &saved).map_err(|e| format!("cannot back up {key}: {e}"))?;
-                }
-                manifest.replaced.push(key);
-            } else if target.exists() {
-                return Err(format!("{key} is a folder in the game"));
-            } else {
-                manifest.created.push(key);
-            }
-            fs::create_dir_all(target.parent().unwrap_or(dest)).map_err(|e| e.to_string())?;
+            let target = prepare(dest, backup, &relative, &mut manifest)?;
             let mut out = File::create(&target)
                 .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
             std::io::copy(&mut entry.by_ref().take(MAX_BYTES), &mut out)
                 .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
         }
-        manifest.write(backup)
+        Ok(())
     })();
-    match result {
-        Ok(()) => Ok(manifest),
-        Err(error) => {
-            let _ = restore(dest, backup, &manifest);
-            let _ = fs::remove_dir_all(backup);
-            Err(error)
+    finish(result, dest, backup, manifest)
+}
+
+/// Copies every file under `src` into `dest` the same reversible way.
+pub fn install_dir(src: &Path, dest: &Path, backup: &Path, tag: &str) -> Result<Manifest, String> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                walk(&path, base, out)?;
+            } else if let Ok(relative) = path.strip_prefix(base) {
+                out.push(relative.to_path_buf());
+            }
         }
+        Ok(())
     }
+    let mut files = Vec::new();
+    walk(src, src, &mut files).map_err(|e| format!("cannot read the unpacked files: {e}"))?;
+    if files.len() > MAX_FILES {
+        return Err("too many files".into());
+    }
+    fs::create_dir_all(backup.join("files")).map_err(|e| e.to_string())?;
+    let mut manifest = Manifest {
+        tag: tag.to_owned(),
+        ..Manifest::default()
+    };
+    let result = (|| -> Result<(), String> {
+        for relative in &files {
+            let target = prepare(dest, backup, relative, &mut manifest)?;
+            fs::copy(src.join(relative), &target)
+                .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+        }
+        Ok(())
+    })();
+    finish(result, dest, backup, manifest)
 }
 
 fn restore(dest: &Path, backup: &Path, manifest: &Manifest) -> Result<(), String> {

@@ -181,6 +181,10 @@ impl App {
         let save_dir = (!save_dir_setting.is_empty()).then(|| PathBuf::from(&save_dir_setting));
         let profile = load_latest_profile(&paths, &game_root, save_dir.as_deref());
         let engines_root = config_path.with_file_name("engines");
+        let engine_states = tabs::engines::scan_engines(
+            &engines_root,
+            install.as_ref().map(|i| i.system_dir.as_path()),
+        );
         let active_engine = launcher_value(&config_path, "Engine")
             .filter(|id| id == engines::ORIGINAL || engines::def(id).is_some())
             .unwrap_or_else(|| engines::ORIGINAL.to_owned());
@@ -251,7 +255,7 @@ impl App {
             save_dir_setting,
             config_file_setting,
             save_path_input,
-            engine_states: tabs::engines::scan_engines(&engines_root),
+            engine_states,
             engines_root,
             active_engine,
             confirm: None,
@@ -282,6 +286,7 @@ impl App {
         self.install = Some(install);
         self.install_issues = missing_files(&self.game_root);
         self.refresh_mods();
+        self.refresh_engines();
         self.refresh_data_dirs();
         self.reload_profile();
         if let Err(error) = save_launcher_dir(&self.config_path, &self.game_root) {

@@ -33,7 +33,7 @@ impl App {
             .and_then(|state| state.as_ref())
             .zip(engines::def(&self.active_engine));
         if let Some((state, def)) = engine {
-            let issues = engines::diagnose(&state.exe);
+            let issues = engines::diagnose(&state.exe, state.files.as_deref());
             if !issues.is_empty() {
                 self.error = Some(format!("{} cannot start: {}", def.name, issues.join("; ")));
                 return;

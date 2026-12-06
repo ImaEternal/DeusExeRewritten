@@ -3,16 +3,22 @@ use crate::*;
 /// Every installed engine under `root`, keyed by id.
 pub(crate) fn scan_engines(
     root: &Path,
+    system: Option<&Path>,
 ) -> std::collections::HashMap<String, Option<engine_store::Installed>> {
     engines::ENGINES
         .iter()
-        .map(|def| (def.id.to_owned(), engine_store::installed(root, def.id)))
+        .map(|def| {
+            (
+                def.id.to_owned(),
+                engine_store::installed(root, def.id, system),
+            )
+        })
         .collect()
 }
 
 impl App {
     pub(crate) fn refresh_engines(&mut self) {
-        self.engine_states = scan_engines(&self.engines_root);
+        self.engine_states = scan_engines(&self.engines_root, self.system_dir().as_deref());
         let usable = self.active_engine == engines::ORIGINAL
             || self
                 .engine_states
@@ -30,6 +36,17 @@ impl App {
 
     fn install_engine(&mut self, def: &'static EngineDef) {
         let root = self.engines_root.clone();
+        let system = if def.in_system {
+            match self.system_dir() {
+                Some(dir) => Some(dir),
+                None => {
+                    self.error = Some("Set your Deus Ex folder first; this engine installs into its System folder.".into());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         self.start_job(format!("Installing {}…", def.name), move |tx| {
             let tx = tx.clone();
             let mut last = u32::MAX;
@@ -40,6 +57,7 @@ impl App {
                 def.prerelease,
                 &def.asset_ok,
                 def.exe,
+                system.as_deref(),
                 move |read, total| {
                     if let Some(percent) = (read * 100).checked_div(total)
                         && percent as u32 != last
@@ -53,11 +71,15 @@ impl App {
         });
     }
 
+    pub(crate) fn system_dir(&self) -> Option<PathBuf> {
+        self.install.as_ref().map(|i| i.system_dir.clone())
+    }
+
     fn uninstall_engine(&mut self, def: &'static EngineDef) {
-        match engine_store::uninstall(&self.engines_root, def.id) {
+        match engine_store::uninstall(&self.engines_root, def.id, self.system_dir().as_deref()) {
             Ok(()) => {
                 self.notice = Some(format!(
-                    "{} removed. Your game files were not touched.",
+                    "{} removed. The game's own files are back as they were.",
                     def.name
                 ));
                 self.refresh_engines();
@@ -96,7 +118,7 @@ impl App {
                 let state = self.engine_states.get(def.id).and_then(|s| s.as_ref());
                 let mut detail = format!("{}  ·  {}  ·  {}", def.repo, def.license, def.status);
                 if let Some(state) = state {
-                    let issues = engines::diagnose(&state.exe);
+                    let issues = engines::diagnose(&state.exe, state.files.as_deref());
                     if !issues.is_empty() {
                         detail.push_str(&format!("\nPROBLEM: {}", issues.join("; ")));
                     }

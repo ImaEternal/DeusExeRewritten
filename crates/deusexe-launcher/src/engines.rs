@@ -21,6 +21,9 @@ pub(crate) struct EngineDef {
     pub args: fn(&Path) -> Vec<String>,
     /// Environment variable the engine reads for the game folder, if any.
     pub env: Option<&'static str>,
+    /// Installed into the game's System folder (reversibly) instead of the
+    /// launcher's own folder.
+    pub in_system: bool,
 }
 
 fn lower(name: &str) -> String {
@@ -46,6 +49,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         // turned every start-up failure into a silent exit.
         args: |root| vec![path_arg(root)],
         env: None,
+        in_system: true,
     },
     EngineDef {
         id: "dxrust",
@@ -62,6 +66,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         },
         args: |root| vec!["--game".into(), path_arg(root)],
         env: None,
+        in_system: true,
     },
     EngineDef {
         id: "surreal",
@@ -75,6 +80,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         asset_ok: |n| lower(n) == "surrealengine-windows-prerelease.zip",
         args: |root| vec![path_arg(root)],
         env: None,
+        in_system: true,
     },
     EngineDef {
         id: "opende",
@@ -91,6 +97,7 @@ pub(crate) const ENGINES: &[EngineDef] = &[
         },
         args: |_| Vec::new(),
         env: Some("DEUSEX_GAME_DATA"),
+        in_system: false,
     },
 ];
 
@@ -112,7 +119,7 @@ fn pe_machine(path: &Path) -> Option<u16> {
 
 /// Problems that would stop `exe` from starting: a missing file, or a program
 /// or DLL beside it that is not 64-bit (Windows reports that as 0xC000007B).
-pub(crate) fn diagnose(exe: &Path) -> Vec<String> {
+pub(crate) fn diagnose(exe: &Path, own: Option<&[String]>) -> Vec<String> {
     let mut issues = Vec::new();
     if !exe.is_file() {
         return vec![format!(
@@ -129,7 +136,16 @@ pub(crate) fn diagnose(exe: &Path) -> Vec<String> {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))),
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll")))
+            // Beside the game's own files, only the engine's DLLs are its business.
+            .filter(|p| {
+                own.is_none_or(|own| {
+                    let name = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_ascii_lowercase());
+                    own.iter().any(|f| Some(f.to_ascii_lowercase()) == name)
+                })
+            }),
     );
     for file in files {
         let name = file
@@ -181,13 +197,18 @@ mod tests {
         };
         let exe = dir.join("E.exe");
         std::fs::write(&exe, pe(0x8664)).unwrap();
-        assert!(diagnose(&exe).is_empty());
+        assert!(diagnose(&exe, None).is_empty());
         std::fs::write(dir.join("a.dll"), pe(0x014c)).unwrap();
         std::fs::write(dir.join("b.dll"), b"junk").unwrap();
-        let issues = diagnose(&exe);
+        let issues = diagnose(&exe, None);
+        assert!(
+            diagnose(&exe, Some(&["b.dll".to_owned()]))
+                .iter()
+                .all(|i| !i.starts_with("a.dll"))
+        );
         assert!(issues.iter().any(|i| i.starts_with("a.dll is 32-bit")));
         assert!(issues.iter().any(|i| i.starts_with("b.dll is damaged")));
-        assert!(!diagnose(&dir.join("nope.exe")).is_empty());
+        assert!(!diagnose(&dir.join("nope.exe"), None).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -218,6 +239,9 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("deusexe-engines-live-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        let system = root.join("System");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("DeusEx.exe"), b"game").unwrap();
         for def in ENGINES {
             let got = engine_store::install_latest(
                 &root,
@@ -226,6 +250,7 @@ mod tests {
                 def.prerelease,
                 &def.asset_ok,
                 def.exe,
+                def.in_system.then_some(system.as_path()),
                 |_, _| {},
             );
             match got {
@@ -236,9 +261,12 @@ mod tests {
                         i.tag,
                         i.exe.strip_prefix(&root).unwrap().display()
                     );
-                    assert_eq!(engine_store::installed(&root, def.id), Some(i));
-                    engine_store::uninstall(&root, def.id).unwrap();
-                    assert!(engine_store::installed(&root, def.id).is_none());
+                    assert_eq!(
+                        engine_store::installed(&root, def.id, Some(&system)),
+                        Some(i)
+                    );
+                    engine_store::uninstall(&root, def.id, Some(&system)).unwrap();
+                    assert!(engine_store::installed(&root, def.id, Some(&system)).is_none());
                 }
                 Err(error) => println!("ENGINE {} FAILED {error}", def.id),
             }
