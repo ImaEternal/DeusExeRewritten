@@ -71,6 +71,21 @@ pub(crate) const PATCHES: &[PatchDef] = &[
         },
     },
     PatchDef {
+        id: "ue1-renderers",
+        name: "Unreal Engine 1 renderers v30.1.1 (DX9, DX10, OpenGL)",
+        kind: "renderer",
+        blurb: "Newer Direct3D 9, Direct3D 10 and OpenGL renderers built for Deus Ex, from the cwdohnal and Kentie code. Adds texture overrides (DDS), detail maps, and bump and height maps on DX10. A good default; if you installed cwdohnal D3D9 or Kentie D3D10, remove them first. Choose it under Renderer after installing.",
+        engines: &[ORIGINAL],
+        source: Source::Zip {
+            page: "https://github.com/theastropath/UnrealEngine1Renderers/releases/latest",
+            url: "https://github.com/theastropath/UnrealEngine1Renderers/releases/download/v30.1.1/DeusEx.zip",
+            sha256: "ef0fced87375992e6e23bfbe1e52d7ad1f9063ecc7beb3dd03f5eaeceaef0693",
+            version: "v30.1.1",
+            folder: "",
+            dest: "System",
+        },
+    },
+    PatchDef {
         id: "cwdohnal-opengl",
         name: "cwdohnal OpenGL renderer (dxglr21)",
         kind: "renderer",
@@ -566,7 +581,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let system = root.join("game").join("System");
         std::fs::create_dir_all(&system).unwrap();
-        for id in ["cwdohnal-d3d9", "dxmtl"] {
+        for id in ["ue1-renderers", "dxmtl"] {
             let p = PATCHES.iter().find(|p| p.id == id).unwrap();
             let Source::Zip {
                 url,
@@ -591,7 +606,14 @@ mod tests {
             )
             .unwrap();
         }
-        for file in ["D3D9Drv.dll", "D3D9Drv.int", "DXMTL152b1.u", "mPack1.u"] {
+        for file in [
+            "D3D9Drv.dll",
+            "D3D9Drv.int",
+            "D3D10Drv.dll",
+            "d3d10drv/common.fxh",
+            "DXMTL152b1.u",
+            "mPack1.u",
+        ] {
             assert!(system.join(file).is_file(), "{file} missing from System");
         }
         let found = deusexe_core::renderers::discover(&system);

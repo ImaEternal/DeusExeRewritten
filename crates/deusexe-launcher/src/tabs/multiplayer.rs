@@ -3,7 +3,7 @@ use patches::PATCHES;
 use tabs::patches::run_patch_install;
 
 /// Patches the setup installs, in order: renderer, then the mod.
-const STEPS: [&str; 2] = ["cwdohnal-d3d9", "dxmtl"];
+const STEPS: [&str; 2] = ["ue1-renderers", "dxmtl"];
 
 /// What is already on disk, found before anything is installed.
 #[derive(Clone, Default)]

@@ -78,7 +78,7 @@ impl App {
                 .color(DIM),
             );
             ui.label(
-                RichText::new("Native renderers for DX9 and DX10 are in the Patches list. For DX11 or DX12, dgVoodoo2 draws the game's DirectX 7 and 9 renderers through them, and handles full screen and scaling so high resolutions fit the screen.")
+                RichText::new("Native renderers for DX9, DX10 and OpenGL are in the Patches list, and the Unreal Engine 1 renderers there are the best default. dgVoodoo2 is only worth it for the stock DX7 renderer, or to get its scaling options: it draws the game's DirectX 7 and 9 renderers through DX11 or DX12, and it cannot wrap the DX10 renderer. With a native DX9 or DX10 renderer it mostly adds a conversion layer and its watermark.")
                     .color(DIM)
                     .size(12.0),
             );
