@@ -262,8 +262,8 @@ impl Mesh {
                     let v = w0 * screen[0].4 + w1 * screen[1].4 + w2 * screen[2].4;
                     let tex_x =
                         (u.rem_euclid(1.0) * self.tex_width as f32) as usize % self.tex_width;
-                    let tex_y = ((1.0 - v.rem_euclid(1.0)) * self.tex_height as f32) as usize
-                        % self.tex_height;
+                    let tex_y =
+                        (v.rem_euclid(1.0) * self.tex_height as f32) as usize % self.tex_height;
                     let (r, g, b, alpha) = if textured {
                         let texel = self.texture[tex_y * self.tex_width + tex_x];
                         if texel[3] < 8 {
