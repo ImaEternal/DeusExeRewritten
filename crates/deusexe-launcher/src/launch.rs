@@ -71,9 +71,9 @@ impl App {
                 "Could not set the display compatibility flag: {error}"
             ));
         }
-        #[cfg(windows)]
-        match std::process::Command::new(&plan.program)
-            .args(&plan.args)
+        let (program, args) = compat_command(&plan);
+        match std::process::Command::new(&program)
+            .args(&args)
             .envs(plan.env.iter().map(|(k, v)| (k, v)))
             .current_dir(&plan.cwd)
             .spawn()
@@ -94,11 +94,6 @@ impl App {
                     plan.program.display()
                 ));
             }
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = plan;
-            self.error = Some("Launching the game is Windows-only.".into());
         }
     }
 

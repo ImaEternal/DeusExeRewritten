@@ -29,7 +29,6 @@ fn last_run_file(config_path: &Path) -> PathBuf {
 
 /// Waits for the game on a thread and notes how it ended, so Recovery can say
 /// more than "it did not exit cleanly".
-#[cfg(windows)]
 pub(crate) fn watch_exit(mut child: std::process::Child, config_path: PathBuf) {
     std::thread::spawn(move || {
         let end = match child.wait() {

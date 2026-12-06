@@ -144,7 +144,7 @@ You need Rust 1.88 or newer.
 cargo build --release -p deusexe-launcher
 ```
 
-The launcher builds and runs on Linux and Windows. Starting the game from it only works on Windows. For a Windows build from Linux, add the `x86_64-pc-windows-gnu` target.
+The launcher builds and runs on Linux and Windows. On Linux and the Steam Deck, a Steam install starts through Steam (`steam -applaunch`), which applies Proton. Other installs start through `umu-run` or `wine` when one is on PATH; set `DEUSEXE_RUNNER` to use another runner. The Windows-only display fixes and desktop shortcut are skipped there. For a Windows build from Linux, add the `x86_64-pc-windows-gnu` target.
 
 Point it at your game folder with the in-app path field or `DEUSEX_DIR`. To see exactly what a launch would run without starting anything:
 

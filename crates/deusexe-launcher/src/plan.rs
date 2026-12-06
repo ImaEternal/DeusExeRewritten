@@ -21,6 +21,37 @@ impl LaunchPlan {
     }
 }
 
+/// What to actually spawn. Windows runs the plan as is. Elsewhere a Windows
+/// program goes through a compatibility runner: `DEUSEXE_RUNNER` if set, else
+/// `umu-run` (Proton), else `wine`. A Steam launch is a native program and
+/// Steam applies Proton itself, which is the route on a Steam Deck.
+pub(crate) fn compat_command(plan: &LaunchPlan) -> (PathBuf, Vec<String>) {
+    let windows_program = plan
+        .program
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if cfg!(windows) || !windows_program {
+        return (plan.program.clone(), plan.args.clone());
+    }
+    let runner = std::env::var("DEUSEXE_RUNNER")
+        .ok()
+        .or_else(|| {
+            ["umu-run", "wine"]
+                .into_iter()
+                .find(|r| on_path(r))
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "wine".into());
+    let mut args = vec![plan.program.display().to_string()];
+    args.extend(plan.args.iter().cloned());
+    (PathBuf::from(runner), args)
+}
+
+fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(name).is_file()))
+}
+
 /// Order of preference: a mod's own `Launch.exe`, then Steam for a Steam
 /// install, then the game exe itself.
 pub(crate) fn plan_launch(
@@ -156,5 +187,30 @@ mod tests {
         );
         assert_eq!(plan.program, PathBuf::from("/s/steam"));
         assert_eq!(plan.args[0], "-applaunch");
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod compat_tests {
+    use super::*;
+
+    #[test]
+    fn windows_programs_go_through_a_runner_and_native_ones_do_not() {
+        let plan = |p: &str| LaunchPlan {
+            program: PathBuf::from(p),
+            args: vec!["-x".into()],
+            cwd: PathBuf::from("/"),
+            env: Vec::new(),
+        };
+        let (program, args) = compat_command(&plan("/g/System/DeusEx.exe"));
+        assert!(
+            program.ends_with("wine")
+                || program.ends_with("umu-run")
+                || std::env::var("DEUSEXE_RUNNER").is_ok()
+        );
+        assert_eq!(args, ["/g/System/DeusEx.exe", "-x"]);
+        let (program, args) = compat_command(&plan("/usr/bin/steam"));
+        assert_eq!(program, PathBuf::from("/usr/bin/steam"));
+        assert_eq!(args, ["-x"]);
     }
 }
