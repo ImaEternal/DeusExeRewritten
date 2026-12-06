@@ -472,3 +472,47 @@ pub(crate) fn lamp(ui: &mut Ui, ok: bool, label: &str) -> egui::Response {
     })
     .response
 }
+
+/// A small boxed status word such as INSTALLED or MISSING.
+pub(crate) fn chip(ui: &mut Ui, text: &str, color: Color32) {
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0f32, color))
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).font(mono(9.5)).strong().color(color));
+        });
+}
+
+/// One numbered step: number, title and status chip on top, then a
+/// description and whatever controls the step needs.
+pub(crate) fn step_card(
+    ui: &mut Ui,
+    number: usize,
+    title: &str,
+    status: (&str, Color32),
+    blurb: &str,
+    add: impl FnOnce(&mut Ui),
+) {
+    ui.add_space(4.0);
+    egui::Frame::new()
+        .fill(PANEL_2)
+        .stroke(Stroke::new(1.0f32, LINE))
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{number:02}"))
+                        .font(heading_font(20.0))
+                        .color(LINE_HI),
+                );
+                ui.label(RichText::new(title).color(TEXT).size(14.0).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    chip(ui, status.0, status.1);
+                });
+            });
+            ui.label(RichText::new(blurb).color(DIM).size(11.5));
+            ui.spacing_mut().item_spacing.y = 4.0;
+            add(ui);
+        });
+}

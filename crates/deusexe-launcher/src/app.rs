@@ -108,6 +108,7 @@ pub(crate) struct App {
     pub(crate) dgv_scaling: String,
     pub(crate) dpi_fix: bool,
     pub(crate) mp_options: multiplayer::Options,
+    pub(crate) mp_scan: Option<tabs::multiplayer::MpScan>,
     pub(crate) borderless_ok: bool,
     /// The desktop's current size, where the platform can report it.
     pub(crate) desktop: Option<(u32, u32)>,
@@ -290,6 +291,7 @@ impl App {
             borderless_ok,
             dpi_fix: launcher_value(&config_path_for_dgv, "DpiFix").is_none_or(|v| v != "0"),
             mp_options: multiplayer::Options::default(),
+            mp_scan: None,
             desktop: desktop_size(),
             shots: ShotsState::default(),
             install_issues,

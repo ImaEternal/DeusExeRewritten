@@ -48,6 +48,7 @@ impl App {
                 Ok(JobMsg::Done(Ok(message))) => {
                     self.notice = Some(message);
                     self.error = None;
+                    self.mp_scan = None;
                     self.refresh_mods();
                     self.refresh_engines();
                     return;

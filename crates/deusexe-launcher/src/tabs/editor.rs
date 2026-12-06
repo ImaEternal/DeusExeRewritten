@@ -71,39 +71,84 @@ impl App {
         let (mut install, mut check, mut open) = (false, false, false);
         panel(ui, "MAP EDITOR", |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("DeusEdix").color(TEXT).size(15.0).strong());
+                ui.label(
+                    RichText::new("DeusEdix")
+                        .font(heading_font(22.0))
+                        .color(TEXT),
+                );
+                match (&exe, cfg!(windows)) {
+                    (Some(_), _) => chip(ui, "INSTALLED", GREEN),
+                    (None, true) => chip(ui, "NOT INSTALLED", AMBER),
+                    (None, false) => chip(ui, "WINDOWS ONLY", DIM),
+                }
+                if let Some(tag) = &version {
+                    chip(ui, tag, CYAN);
+                }
                 ui.hyperlink_to(
                     RichText::new("GITHUB").font(mono(10.0)),
                     format!("https://github.com/{REPO}"),
                 );
-                if let Some(tag) = &version {
-                    ui.label(
-                        RichText::new(format!("installed {tag}"))
-                            .font(mono(10.0))
-                            .color(CYAN),
-                    );
-                }
             });
             ui.label(
-                RichText::new("A map editor for Deus Ex and Revision by Gabby16Bitbox. Fly through a level, place objects, write dialogue and cutscenes, then build and play. GPL-3.0, preview releases. Windows only; it installs for your user and leaves the game's files alone.")
+                RichText::new("A map editor for Deus Ex and Revision by Gabby16Bitbox. GPL-3.0, preview releases. It installs for your user and leaves the game's files alone.")
                     .color(DIM)
                     .size(12.0),
             );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let label = if version.is_some() {
-                    "UPDATE"
-                } else {
-                    "INSTALL LATEST"
-                };
-                install = ui.add_enabled(!busy, egui::Button::new(label)).clicked();
-                check = ui
-                    .add_enabled(!busy, egui::Button::new("CHECK FOR UPDATE"))
-                    .clicked();
-                open = ui
-                    .add_enabled(exe.is_some(), egui::Button::new("OPEN EDITOR"))
-                    .clicked();
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                for feature in [
+                    "FLY THROUGH LEVELS",
+                    "PLACE OBJECTS",
+                    "DIALOGUE AND CUTSCENES",
+                    "BUILD AND PLAY",
+                ] {
+                    chip(ui, feature, LINE_HI);
+                }
             });
+        });
+        panel(ui, "WORKFLOW", |ui| {
+            let (label, state) = if version.is_some() {
+                ("Update", ("INSTALLED", GREEN))
+            } else {
+                ("Install", ("NOT INSTALLED", AMBER))
+            };
+            step_card(
+                ui,
+                1,
+                label,
+                state,
+                "Downloads the newest release, verifies it, and opens its own installer.",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        let text = if version.is_some() {
+                            "UPDATE"
+                        } else {
+                            "INSTALL LATEST"
+                        };
+                        install = ui.add_enabled(!busy, egui::Button::new(text)).clicked();
+                        check = ui
+                            .add_enabled(!busy, egui::Button::new("CHECK FOR UPDATE"))
+                            .clicked();
+                    });
+                },
+            );
+            let ready = if exe.is_some() {
+                ("READY", GREEN)
+            } else {
+                ("INSTALL FIRST", DIM)
+            };
+            step_card(
+                ui,
+                2,
+                "Open the editor",
+                ready,
+                "Build your map there and test it in the game.",
+                |ui| {
+                    open = ui
+                        .add_enabled(exe.is_some(), egui::Button::new("OPEN EDITOR"))
+                        .clicked();
+                },
+            );
         });
         if install {
             self.install_editor();
