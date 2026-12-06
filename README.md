@@ -1,4 +1,14 @@
-# Deus Exe Rewritten
+<p align="center">
+  <img src="crates/deusexe-launcher/assets/icon.png" alt="Deus Exe Rewritten" width="160">
+</p>
+
+<h1 align="center">Deus Exe Rewritten</h1>
+
+<p align="center">
+  <a href="https://discord.gg/FD2H3ZfZaJ"><img src="https://img.shields.io/badge/Join%20our%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join our Discord"></a>
+</p>
+
+<p align="center">A project by <a href="https://playdeusex.com">PlayDeusEx.com</a></p>
 
 A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust. It starts the game, fixes the usual modern-Windows problems, installs mods and engines for you, and shows what is in your latest save.
 
@@ -168,3 +178,7 @@ This project is **not affiliated with, endorsed by or connected to** Ion Storm, 
 It is also **not affiliated with any of the engine makers, patch makers or mod makers credited above**. Their projects are independent, linked here for convenience, and are installed at your own risk under their own licenses. Check each one before you use it.
 
 The software is provided as is, with no warranty, as the GPL describes.
+
+## About how this was made
+
+Some LLM assistance was used on this project. Most of the core code was reviewed and written by hand, and it builds on several years of work from the open repositories credited above.
