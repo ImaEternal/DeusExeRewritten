@@ -358,7 +358,7 @@ impl App {
                         Tab::DataDirs => "Data directories",
                         Tab::Downloads => "Downloader",
                     })
-                    .size(34.0)
+                    .size(28.0)
                     .strong()
                     .color(Color32::from_rgb(237, 246, 251)),
                 );
@@ -387,7 +387,7 @@ impl App {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let size = egui::vec2(430.0, 230.0);
+                let size = egui::vec2(340.0, 180.0);
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 ui.painter().image(
                     self.logo_texture.id(),
@@ -395,7 +395,6 @@ impl App {
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     Color32::WHITE,
                 );
-                draw_lightning(ui.painter(), rect, self.logo_time);
             });
         });
     }
@@ -942,7 +941,7 @@ impl App {
                         .stroke(Stroke::new(1.0f32, LINE))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
-                            ui.add(egui::Image::new((texture.id(), egui::vec2(300.0, 420.0))));
+                            ui.add(egui::Image::new((texture.id(), egui::vec2(280.0, 380.0))));
                             ui.label(
                                 RichText::new("LATEST SAVE  ·  LIVE MODEL")
                                     .size(8.0)
@@ -985,22 +984,22 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.logo_time += dt;
-        let image = self.logo.render(self.logo_time * 0.9, 460, 230);
+        let image = self.logo.render_chrome(self.logo_time * 0.9, 340, 180);
         self.logo_texture.set(image, TextureOptions::LINEAR);
         self.player_time += dt;
         let female = self.profile.as_ref().is_some_and(|p| p.female);
-        let player_image = if female {
-            self.player_female.render(
-                std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5,
-                300,
-                420,
-            )
+        let has_skin = self.profile.as_ref().is_some_and(|p| !p.skins.is_empty());
+        let angle = std::f32::consts::PI + (self.player_time * 0.5).sin() * 0.45;
+        let player_image = if has_skin {
+            if female {
+                self.player_female.render(angle, 280, 380)
+            } else {
+                self.player_male.render(angle, 280, 380)
+            }
+        } else if female {
+            self.player_female.render_wireframe(angle, 280, 380)
         } else {
-            self.player_male.render(
-                std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5,
-                300,
-                420,
-            )
+            self.player_male.render_wireframe(angle, 280, 380)
         };
         if female {
             self.player_female_texture
@@ -1014,7 +1013,7 @@ impl eframe::App for App {
         paint_background(ctx, &self.background);
 
         egui::SidePanel::left("nav")
-            .exact_width(196.0)
+            .exact_width(172.0)
             .resizable(false)
             .show_separator_line(false)
             .frame(
@@ -1061,7 +1060,7 @@ impl eframe::App for App {
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 22)))
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(22, 16)))
             .show(ctx, |ui| {
                 self.header(ui);
                 ui.add_space(10.0);
@@ -1091,7 +1090,7 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 820.0])
+            .with_inner_size([1080.0, 760.0])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default()),
@@ -1399,43 +1398,6 @@ fn apply_theme(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-fn draw_lightning(painter: &egui::Painter, rect: egui::Rect, time: f32) {
-    let phase = (time * 0.31).fract();
-    if phase > 0.09 {
-        return;
-    }
-    let strength = (1.0 - phase / 0.09).clamp(0.0, 1.0);
-    let mut seed = (time * 10_000.0) as u32;
-    let mut random = || {
-        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (seed >> 8) as f32 / 16_777_216.0
-    };
-    for _ in 0..2 {
-        let start_x = rect.left() + rect.width() * (0.2 + random() * 0.6);
-        let start_y = rect.top() + rect.height() * 0.08;
-        let mut points = vec![egui::pos2(start_x, start_y)];
-        for step in 1..=6 {
-            let y = start_y + rect.height() * 0.72 * step as f32 / 6.0;
-            let x = start_x + (random() - 0.5) * 54.0;
-            points.push(egui::pos2(x, y));
-        }
-        painter.add(egui::Shape::line(
-            points.clone(),
-            Stroke::new(
-                5.0f32,
-                Color32::from_rgba_unmultiplied(90, 200, 255, (30.0 * strength) as u8),
-            ),
-        ));
-        painter.add(egui::Shape::line(
-            points,
-            Stroke::new(
-                1.3f32,
-                Color32::from_rgba_unmultiplied(240, 252, 255, (220.0 * strength) as u8),
-            ),
-        ));
-    }
-}
-
 fn paint_background(ctx: &egui::Context, background: &TextureHandle) {
     let rect = ctx.screen_rect();
     let painter = ctx.layer_painter(egui::LayerId::background());
@@ -1461,7 +1423,7 @@ fn panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(PANEL)
         .stroke(Stroke::new(1.0f32, LINE))
-        .inner_margin(egui::Margin::symmetric(18, 16))
+        .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -1484,7 +1446,7 @@ fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         ui.allocate_ui_with_layout(
-            egui::vec2(170.0, 24.0),
+            egui::vec2(150.0, 22.0),
             Layout::right_to_left(Align::Center),
             |ui| {
                 ui.label(RichText::new(label).color(DIM).size(12.0));

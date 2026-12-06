@@ -124,6 +124,20 @@ impl Mesh {
     }
 
     pub fn render(&self, angle: f32, width: usize, height: usize) -> ColorImage {
+        self.render_internal(angle, width, height, true)
+    }
+
+    pub fn render_chrome(&self, angle: f32, width: usize, height: usize) -> ColorImage {
+        self.render_internal(angle, width, height, false)
+    }
+
+    fn render_internal(
+        &self,
+        angle: f32,
+        width: usize,
+        height: usize,
+        textured: bool,
+    ) -> ColorImage {
         let mut pixels = vec![Color32::TRANSPARENT; width * height];
         let mut depth = vec![f32::INFINITY; width * height];
         let (sin_y, cos_y) = angle.sin_cos();
@@ -250,20 +264,37 @@ impl Mesh {
                         (u.rem_euclid(1.0) * self.tex_width as f32) as usize % self.tex_width;
                     let tex_y = ((1.0 - v.rem_euclid(1.0)) * self.tex_height as f32) as usize
                         % self.tex_height;
-                    let texel = self.texture[tex_y * self.tex_width + tex_x];
-                    if texel[3] < 8 {
-                        continue;
-                    }
+                    let (r, g, b, alpha) = if textured {
+                        let texel = self.texture[tex_y * self.tex_width + tex_x];
+                        if texel[3] < 8 {
+                            continue;
+                        }
+                        let specular = normal[2].abs().powf(24.0) * 0.75;
+                        let rim = (1.0 - normal[2].abs()).powf(3.0) * 0.28;
+                        (
+                            (texel[0] as f32 * light * tint[0] + 255.0 * specular + 80.0 * rim)
+                                .min(255.0) as u8,
+                            (texel[1] as f32 * light * tint[1] + 255.0 * specular + 95.0 * rim)
+                                .min(255.0) as u8,
+                            (texel[2] as f32 * light * tint[2] + 255.0 * specular + 115.0 * rim)
+                                .min(255.0) as u8,
+                            texel[3],
+                        )
+                    } else {
+                        // Reflective chrome: cool base, strong highlight toward the camera.
+                        let facing = normal[2].abs();
+                        let spec = facing.powf(10.0);
+                        let shade = 0.16 + 0.42 * facing + 0.9 * spec;
+                        let reflection = (normal[1] * 0.5 + 0.5) * 0.25;
+                        (
+                            (74.0 + 181.0 * shade + 60.0 * reflection).min(255.0) as u8,
+                            (86.0 + 169.0 * shade + 55.0 * reflection).min(255.0) as u8,
+                            (96.0 + 159.0 * shade + 40.0 * reflection).min(255.0) as u8,
+                            255,
+                        )
+                    };
                     depth[index] = z;
-                    let specular = normal[2].abs().powf(24.0) * 0.75;
-                    let rim = (1.0 - normal[2].abs()).powf(3.0) * 0.28;
-                    let r = (texel[0] as f32 * light * tint[0] + 255.0 * specular + 80.0 * rim)
-                        .min(255.0) as u8;
-                    let g = (texel[1] as f32 * light * tint[1] + 255.0 * specular + 95.0 * rim)
-                        .min(255.0) as u8;
-                    let b = (texel[2] as f32 * light * tint[2] + 255.0 * specular + 115.0 * rim)
-                        .min(255.0) as u8;
-                    pixels[index] = Color32::from_rgba_premultiplied(r, g, b, texel[3]);
+                    pixels[index] = Color32::from_rgba_premultiplied(r, g, b, alpha);
                 }
             }
         }
@@ -272,6 +303,93 @@ impl Mesh {
             size: [width, height],
             pixels,
         }
+    }
+    pub fn render_wireframe(&self, angle: f32, width: usize, height: usize) -> ColorImage {
+        let mut pixels = vec![Color32::TRANSPARENT; width * height];
+        let mut depth = vec![f32::INFINITY; width * height];
+        let (sin_y, cos_y) = angle.sin_cos();
+        let rotate = |position: [f32; 3]| {
+            let p = [
+                (position[0] - self.center[0]) * self.scale,
+                (position[1] - self.center[1]) * self.scale,
+                (position[2] - self.center[2]) * self.scale,
+            ];
+            let p = [p[0], p[2], -p[1]];
+            [
+                p[0] * cos_y + p[2] * sin_y,
+                p[1],
+                -p[0] * sin_y + p[2] * cos_y,
+            ]
+        };
+        let focal = height as f32 * 0.95;
+        let camera = 7.5;
+        let cx = width as f32 * 0.5;
+        let cy = height as f32 * 0.46;
+
+        for triangle in &self.triangles {
+            let mut screen = [(0.0f32, 0.0f32, 0.0f32); 3];
+            let mut skip = false;
+            for (slot, index) in triangle.iter().enumerate() {
+                let p = rotate(self.vertices[*index as usize].position);
+                let z = p[2] + camera;
+                if z <= 0.1 {
+                    skip = true;
+                    break;
+                }
+                screen[slot] = (cx + p[0] * focal / z, cy - p[1] * focal / z, 1.0 / z);
+            }
+            if skip {
+                continue;
+            }
+            for edge in [(0, 1), (1, 2), (2, 0)] {
+                line(
+                    screen[edge.0],
+                    screen[edge.1],
+                    &mut pixels,
+                    &mut depth,
+                    width,
+                    height,
+                );
+            }
+        }
+        ColorImage {
+            size: [width, height],
+            pixels,
+        }
+    }
+}
+
+fn line(
+    a: (f32, f32, f32),
+    b: (f32, f32, f32),
+    pixels: &mut [Color32],
+    depth: &mut [f32],
+    width: usize,
+    height: usize,
+) {
+    let steps = ((b.0 - a.0).abs().max((b.1 - a.1).abs())).ceil() as usize;
+    let steps = steps.max(1);
+    for step in 0..=steps {
+        let t = step as f32 / steps as f32;
+        let x = a.0 + (b.0 - a.0) * t;
+        let y = a.1 + (b.1 - a.1) * t;
+        let inv_z = a.2 + (b.2 - a.2) * t;
+        if inv_z <= 0.0 || x < 0.0 || y < 0.0 {
+            continue;
+        }
+        let (x, y) = (x as usize, y as usize);
+        if x >= width || y >= height {
+            continue;
+        }
+        let z = 1.0 / inv_z;
+        let index = y * width + x;
+        if z > depth[index] {
+            continue;
+        }
+        depth[index] = z;
+        let glow = (1.0 - (z / 12.0)).clamp(0.35, 1.0);
+        pixels[index] =
+            Color32::from_rgba_premultiplied((40.0 * glow) as u8, (170.0 * glow) as u8, 255, 255);
     }
 }
 
@@ -320,5 +438,49 @@ mod player_tests {
         let _ = image::save_buffer(path, &rgba, 300, 420, image::ColorType::Rgba8);
         println!("player visible pixels: {visible}");
         assert!(visible > 5000);
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    fn save(image: &ColorImage, path: &str) {
+        let mut rgba = Vec::with_capacity(image.size[0] * image.size[1] * 4);
+        for p in &image.pixels {
+            rgba.extend_from_slice(&[p.r(), p.g(), p.b(), p.a()]);
+        }
+        let _ = image::save_buffer(
+            path,
+            &rgba,
+            image.size[0] as u32,
+            image.size[1] as u32,
+            image::ColorType::Rgba8,
+        );
+    }
+
+    #[test]
+    fn renders_blue_wireframe() {
+        let mesh = Mesh::from_json_with_texture(
+            include_str!("../assets/player/male.json"),
+            include_bytes!("../assets/player/male_atlas.png"),
+        );
+        let image = mesh.render_wireframe(0.5, 280, 380);
+        let blue = image
+            .pixels
+            .iter()
+            .filter(|p| p.a() > 0 && p.b() > 200)
+            .count();
+        save(&image, "/tmp/opencode/wireframe.png");
+        println!("wireframe blue pixels: {blue}");
+        assert!(blue > 1000);
+    }
+
+    #[test]
+    fn renders_chrome_logo() {
+        let mesh = Mesh::from_json(include_str!("../assets/dxlogo/geometry.json"));
+        let image = mesh.render_chrome(0.5, 340, 180);
+        save(&image, "/tmp/opencode/chrome.png");
+        assert!(image.pixels.iter().any(|p| p.a() > 0));
     }
 }

@@ -14,6 +14,7 @@ pub struct SaveProfile {
     pub character: Option<String>,
     pub stats: Vec<(String, String)>,
     pub female: bool,
+    pub skins: Vec<String>,
 }
 
 pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
@@ -53,7 +54,21 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
             || lower.contains("jcdentonfemale")
             || lower.contains("gfm_trench")
     });
+    let mut skins: Vec<String> = Vec::new();
     for text in &all_text {
+        for prefix in ["JCDentonTex", "Female1Tex", "FramesTex", "LensesTex"] {
+            if let Some(position) = text.find(prefix) {
+                let rest = &text[position..];
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect();
+                if name.len() > prefix.len() && !skins.iter().any(|s| s.eq_ignore_ascii_case(&name))
+                {
+                    skins.push(name);
+                }
+            }
+        }
         for (key, value) in properties(&text) {
             if key.eq_ignore_ascii_case("PlayerName")
                 || key.eq_ignore_ascii_case("CharacterName")
@@ -74,6 +89,7 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         character,
         stats,
         female,
+        skins,
     })
 }
 
