@@ -64,11 +64,16 @@ pub(crate) fn set_dpi_aware(_exe: &Path, _on: bool) -> Result<(), String> {
 pub(crate) fn resolution_warning(
     mode_fullscreen: bool,
     mode_borderless: bool,
+    mode_windowed: bool,
     res: (u32, u32),
     desktop: (u32, u32),
     modes: &[(u32, u32)],
 ) -> Option<&'static str> {
-    if res.0 > desktop.0 || res.1 > desktop.1 {
+    if mode_windowed && res.1 + 80 > desktop.1 {
+        Some(
+            "A window with its title bar is taller than the screen; use Borderless or a smaller size.",
+        )
+    } else if res.0 > desktop.0 || res.1 > desktop.1 {
         Some("Larger than your screen, so the picture runs off the edges.")
     } else if mode_fullscreen && !modes.contains(&res) {
         Some("Your display has no mode this size, so fullscreen may not start.")
@@ -104,21 +109,27 @@ mod tests {
         let desk = (1920, 1080);
         let modes = [(1280, 720), (1920, 1080)];
         assert!(
-            resolution_warning(false, true, (2560, 1440), desk, &modes)
+            resolution_warning(false, true, false, (2560, 1440), desk, &modes)
                 .unwrap()
                 .contains("Larger")
         );
         assert!(
-            resolution_warning(true, false, (1600, 900), desk, &modes)
+            resolution_warning(true, false, false, (1600, 900), desk, &modes)
                 .unwrap()
                 .contains("no mode")
         );
         assert!(
-            resolution_warning(false, true, (1024, 768), desk, &modes)
+            resolution_warning(false, true, false, (1024, 768), desk, &modes)
                 .unwrap()
                 .contains("shape")
         );
-        assert!(resolution_warning(false, true, (1280, 720), desk, &modes).is_none());
-        assert!(resolution_warning(true, false, (1920, 1080), desk, &modes).is_none());
+        assert!(resolution_warning(false, true, false, (1280, 720), desk, &modes).is_none());
+        assert!(resolution_warning(true, false, false, (1920, 1080), desk, &modes).is_none());
+        assert!(
+            resolution_warning(false, false, true, (1920, 1080), desk, &modes)
+                .unwrap()
+                .contains("title bar")
+        );
+        assert!(resolution_warning(false, false, true, (1280, 720), desk, &modes).is_none());
     }
 }

@@ -98,6 +98,7 @@ pub(crate) struct App {
     pub(crate) dgv_output: String,
     pub(crate) dgv_scaling: String,
     pub(crate) dpi_fix: bool,
+    pub(crate) borderless_ok: bool,
     /// The desktop's current size, where the platform can report it.
     pub(crate) desktop: Option<(u32, u32)>,
     pub(crate) shots: ShotsState,
@@ -188,6 +189,9 @@ impl App {
         let save_dir = (!save_dir_setting.is_empty()).then(|| PathBuf::from(&save_dir_setting));
         let profile = load_latest_profile(&paths, &game_root, save_dir.as_deref());
         let config_path_for_dgv = config_path.clone();
+        let borderless_ok = install
+            .as_ref()
+            .is_some_and(|i| exe_supports_borderless(&i.executable));
         let engines_root = config_path.with_file_name("engines");
         let engine_states = tabs::engines::scan_engines(
             &engines_root,
@@ -271,6 +275,7 @@ impl App {
                 .unwrap_or_else(|| "bestavailable".into()),
             dgv_scaling: launcher_value(&config_path_for_dgv, "DgvScaling")
                 .unwrap_or_else(|| "stretched_ar".into()),
+            borderless_ok,
             dpi_fix: launcher_value(&config_path_for_dgv, "DpiFix").is_none_or(|v| v != "0"),
             desktop: desktop_size(),
             shots: ShotsState::default(),
@@ -297,6 +302,7 @@ impl App {
         self.settings = load_settings(&self.paths);
         self.mode = Mode::from_settings(&self.settings);
         self.game_path_input = install.game_root.display().to_string();
+        self.borderless_ok = exe_supports_borderless(&install.executable);
         self.install = Some(install);
         self.install_issues = missing_files(&self.game_root);
         self.refresh_mods();
@@ -382,10 +388,21 @@ impl App {
     pub(crate) fn save_settings(&mut self) {
         self.settings.borderless = self.mode == Mode::Borderless;
         self.settings.fullscreen = self.mode == Mode::Fullscreen;
-        match persist(&self.paths, &self.settings) {
+        let replacement = self.borderless_ok;
+        if let Some(install) = &self.install
+            && let Err(error) = display_fix::set_dpi_aware(&install.executable, self.dpi_fix)
+        {
+            eprintln!("could not set the display compatibility flag: {error}");
+        }
+        let stock_borderless = !replacement && self.settings.borderless;
+        match persist(&self.paths, &self.settings, replacement) {
             Ok(()) => {
                 self.error = None;
-                self.notice = Some("Settings saved.".into());
+                self.notice = Some(if stock_borderless {
+                    "Settings saved. This DeusEx.exe has no borderless mode, so fullscreen at the same size was used.".into()
+                } else {
+                    "Settings saved.".into()
+                });
             }
             Err(error) => {
                 self.notice = None;

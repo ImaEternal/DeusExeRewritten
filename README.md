@@ -109,6 +109,10 @@ The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com
 
 - **Resolution check:** the launcher knows your screen size and warns when the chosen resolution runs off the edges, has no matching fullscreen mode, or is a different shape from the screen and would stretch. **Fit screen** sets it to match.
 - **High-DPI fix:** a checkbox (on by default) tells Windows not to scale the game's window on high-DPI screens, the usual reason a high resolution spills past the screen. It sets a per-program compatibility flag for the game's exe and can be switched off.
+- **Borderless on the stock game:** the original `DeusEx.exe` has no borderless mode. The launcher notices, and at save time uses fullscreen at the same size instead (at your desktop size that looks identical and does not change the display mode).
+- **Ultrawide:** the field of view is worked out from the resolution (wider screens get a wider view so the picture is not zoomed in) and written for the stock exe; Deus Exe's own launcher does this itself. Ultrawide sizes such as 2560x1080, 3440x1440 and 3840x1600 are offered when your display supports them.
+- **Windowed warning:** a window with its title bar taller than the screen is flagged.
+- **Direct3D 9 renderer:** one click in Patches installs [D3D9DrvRTX](https://github.com/mmdanggg2/D3D9DrvRTX), a DX9 renderer for 1112fm.
 - **Renderer list:** each renderer is labelled with its DirectX generation (DX7, DX9, DX10, DX11) or OpenGL, Glide or Software.
 - **DX11 and DX12:** the Graphics API panel installs [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2) into the game's System folder, with backups, so the DirectX 7, 8 and 9 renderers draw through Direct3D 11 or 12 and scale cleanly to the screen. **Remove** puts the game's files back.
 
@@ -177,6 +181,7 @@ Ideas for the install check, launch plan and recovery notes came from the Deus E
 - [jarmitage99, OpenDE](https://github.com/jarmitage99/OpenDE)
 
 **Tool makers**
+- [mmdanggg2, D3D9DrvRTX](https://github.com/mmdanggg2/D3D9DrvRTX), the Direct3D 9 renderer
 - [dege-diosg, dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2), the DirectX 11 and 12 wrapper
 - [Gabby16Bitbox, DeusEdix](https://github.com/Gabby16Bitbox/DeusEdix), the map editor
 

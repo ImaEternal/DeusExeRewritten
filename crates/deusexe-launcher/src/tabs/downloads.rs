@@ -102,7 +102,7 @@ impl App {
         }
         if let Some(name) = activate {
             self.settings.active_mod = name.clone();
-            match persist(&self.paths, &self.settings) {
+            match persist(&self.paths, &self.settings, self.borderless_ok) {
                 Ok(()) => self.notice = Some(format!("Active mod: {name}")),
                 Err(error) => self.error = Some(format!("Could not save active mod: {error}")),
             }

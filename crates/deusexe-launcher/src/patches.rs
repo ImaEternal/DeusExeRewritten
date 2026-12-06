@@ -78,6 +78,22 @@ pub(crate) const PATCHES: &[PatchDef] = &[
         },
     },
     PatchDef {
+        id: "d3d9rtx",
+        name: "Direct3D 9 renderer",
+        kind: "renderer",
+        blurb: "A Direct3D 9 renderer for 1112fm, built for RTX Remix but a plain DX9 renderer without it. Choose it under Renderer after installing.",
+        engines: &[ORIGINAL],
+        source: Source::Release {
+            repo: "mmdanggg2/D3D9DrvRTX",
+            asset_ok: |n| {
+                let n = lower(n);
+                n.starts_with("d3d9drvrtx-deusex-") && n.ends_with(".zip")
+            },
+            prerelease: false,
+            dest: "System",
+        },
+    },
+    PatchDef {
         id: "d3d10",
         name: "Kentie D3D10 renderer",
         kind: "renderer",

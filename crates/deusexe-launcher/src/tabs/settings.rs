@@ -86,6 +86,15 @@ impl App {
                     "Span borderless across all monitors",
                 );
             });
+            if self.mode == Mode::Borderless && !self.borderless_ok {
+                row(ui, "", |ui| {
+                    ui.label(
+                        RichText::new("This DeusEx.exe has no borderless mode: fullscreen at the same size is used instead.")
+                            .color(AMBER)
+                            .size(11.0),
+                    );
+                });
+            }
             row(ui, "Resolution", |ui| {
                 let current = format!("{}x{}", self.settings.res_x, self.settings.res_y);
                 egui::ComboBox::from_id_salt("resolution")
@@ -139,6 +148,7 @@ impl App {
                 if let Some(warning) = display_fix::resolution_warning(
                     self.mode == Mode::Fullscreen,
                     self.mode == Mode::Borderless,
+                    self.mode == Mode::Windowed,
                     (self.settings.res_x, self.settings.res_y),
                     desktop,
                     &self.resolutions,

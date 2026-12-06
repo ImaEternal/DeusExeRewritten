@@ -144,10 +144,46 @@ pub(crate) fn write_ini(path: &Path, ini: &Ini) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn persist(paths: &GamePaths, settings: &Settings) -> std::io::Result<()> {
+/// Does this DeusEx.exe have the replacement launcher's borderless mode?
+/// The stock exe never reads that setting, so borderless needs another route.
+pub(crate) fn exe_supports_borderless(exe: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(exe) else {
+        return false;
+    };
+    const KEY: &str = "BorderlessFullscreenWindow";
+    let wide: Vec<u8> = KEY.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    [KEY.as_bytes(), wide.as_slice()]
+        .iter()
+        .any(|needle| bytes.windows(needle.len()).any(|w| w == *needle))
+}
+
+/// The game's own exe has no borderless or automatic FOV, so those are
+/// translated: borderless becomes fullscreen at the same size, and the
+/// widescreen field of view is worked out here.
+pub(crate) fn persist(
+    paths: &GamePaths,
+    settings: &Settings,
+    replacement_exe: bool,
+) -> std::io::Result<()> {
+    let mut settings = settings.clone();
+    if !replacement_exe && settings.borderless {
+        settings.borderless = false;
+        settings.fullscreen = true;
+    }
+    let settings = &settings;
     let mut system = read_ini(&paths.system_ini).unwrap_or_default();
     let mut user = read_ini(&paths.user_ini).unwrap_or_default();
     settings.save(&mut system, &mut user);
+    if !replacement_exe && settings.auto_fov {
+        let fov = deusexe_core::fov::calc_fov(
+            settings.res_x,
+            settings.res_y,
+            deusexe_core::fov::DEFAULT_FOV,
+        );
+        let text = format!("{}", (fov * 1000.0).round() / 1000.0);
+        user.set(deusexe_core::settings::PLAYER_PAWN, "DesiredFOV", &text);
+        user.set(deusexe_core::settings::PLAYER_PAWN, "DefaultFOV", &text);
+    }
     write_ini(&paths.system_ini, &system)?;
     write_ini(&paths.user_ini, &user)?;
     let dxvk_path = paths.system_dir.join("dxvk.conf");
@@ -228,5 +264,27 @@ pub(crate) fn desktop_size() -> Option<(u32, u32)> {
     #[cfg(not(windows))]
     {
         None
+    }
+}
+
+#[cfg(test)]
+mod borderless_tests {
+    use super::*;
+
+    #[test]
+    fn replacement_exe_is_told_apart_by_its_setting_name() {
+        let dir = std::env::temp_dir().join(format!("deusexe-exe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stock = dir.join("stock.exe");
+        let new = dir.join("new.exe");
+        std::fs::write(&stock, b"MZ nothing here").unwrap();
+        let wide: Vec<u8> = "BorderlessFullscreenWindow"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        std::fs::write(&new, [b"MZ".as_slice(), &wide].concat()).unwrap();
+        assert!(!exe_supports_borderless(&stock));
+        assert!(exe_supports_borderless(&new));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

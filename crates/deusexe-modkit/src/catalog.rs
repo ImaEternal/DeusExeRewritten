@@ -189,9 +189,9 @@ pub const MODS: &[ModEntry] = &[
         name: "Deus Ex: Nihilum",
         blurb: "Narrative-focused mod with new maps, characters and choices.",
         page: "https://www.moddb.com/mods/nihilum",
-        download_id: Some(223958),
+        download_id: Some(55100),
         automatic: false,
-        note: "464 MB 7z · 1.2 · maps-only update, needs the base mod; install by hand",
+        note: "1 GB installer with its own steps, install by hand",
         category: Category::Campaign,
     },
     ModEntry {

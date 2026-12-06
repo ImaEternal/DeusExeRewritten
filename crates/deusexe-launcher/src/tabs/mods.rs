@@ -52,7 +52,7 @@ impl App {
             }
             if let Some(name) = use_mod {
                 self.settings.active_mod = name.clone();
-                if let Err(error) = persist(&self.paths, &self.settings) {
+                if let Err(error) = persist(&self.paths, &self.settings, self.borderless_ok) {
                     self.error = Some(format!("Could not save active mod: {error}"));
                 } else {
                     self.notice = Some(if name.is_empty() {
@@ -119,7 +119,11 @@ impl App {
                                 Ok(_) => {
                                     if self.settings.active_mod.eq_ignore_ascii_case(&name) {
                                         self.settings.active_mod.clear();
-                                        let _ = persist(&self.paths, &self.settings);
+                                        let _ = persist(
+                                            &self.paths,
+                                            &self.settings,
+                                            self.borderless_ok,
+                                        );
                                     }
                                     self.refresh_mods();
                                     self.notice = Some(format!("Removed '{name}'."));

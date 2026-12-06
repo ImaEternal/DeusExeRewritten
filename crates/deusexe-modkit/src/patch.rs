@@ -321,13 +321,17 @@ mod tests {
     #[ignore = "downloads the three auto-install patches from GitHub"]
     fn live_release_patches_round_trip() {
         type Case = (&'static str, fn(&str) -> bool);
-        let cases: [Case; 3] = [
+        let cases: [Case; 4] = [
             ("theastropath/DeusExeModern", |n| {
                 n.eq_ignore_ascii_case("deusexemodern.zip")
             }),
             ("dsgls/DXController", |n| {
                 let n = n.to_ascii_lowercase();
                 n.starts_with("dxcontroller") && n.ends_with(".zip")
+            }),
+            ("mmdanggg2/D3D9DrvRTX", |n| {
+                let n = n.to_ascii_lowercase();
+                n.starts_with("d3d9drvrtx-deusex-") && n.ends_with(".zip")
             }),
             ("onnoj/DeusExEchelonRenderer", |n| {
                 let n = n.to_ascii_lowercase();
