@@ -42,6 +42,28 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 |---|---|
 | ![First-run intro](docs/screenshots/intro.gif) | ![Launch animation](docs/screenshots/launch.gif) |
 
+### Features up close
+
+**Augmentation effects on your character.** The profile reads your save and draws the augmentations you had switched on.
+
+<p align="center"><img src="docs/screenshots/augmentations.gif" alt="Augmentation effects: cloak, shield, speed, ballistic, regeneration, vision, combat strength, microfibral muscle" width="420"></p>
+
+**Augmentations and skills from the save.** Levels, on/off state and skill training, read straight from the file.
+
+<p align="center"><img src="docs/screenshots/profile-detail.png" alt="Augmentation and skill panels" width="760"></p>
+
+**Recovery after a crash.** The launcher notices an unclean exit, shows the exit code and offers safe mode, a config reset (with `.bak` copies) or dismiss.
+
+<p align="center"><img src="docs/screenshots/recovery.png" alt="Recovery panel and display settings" width="760"></p>
+
+**Install check.** Missing required game files show up before you launch.
+
+<p align="center"><img src="docs/screenshots/install-check.png" alt="Status lamps: unclean exit, missing 8 files" width="320"></p>
+
+**The logo.** Electricity arcs from the centre ball of the spinning model.
+
+<p align="center"><img src="docs/screenshots/logo.gif" alt="Spinning logo with electricity" width="300"></p>
+
 ## Engines
 
 Pick what runs the game in the **Engines** tab. The launcher downloads the newest release for Windows from the project's own GitHub page, unpacks it into its own folder and records the version. Uninstalling removes only that folder. Your game files are never changed by an engine install.
