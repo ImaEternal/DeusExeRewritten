@@ -410,7 +410,10 @@ impl App {
         self.sync_mode();
         let replacement = self.borderless_ok;
         if let Some(install) = &self.install
-            && let Err(error) = display_fix::set_dpi_aware(&install.executable, self.dpi_fix)
+            && let Some(error) = install
+                .game_exes()
+                .iter()
+                .find_map(|exe| display_fix::set_dpi_aware(exe, self.dpi_fix).err())
         {
             eprintln!("could not set the display compatibility flag: {error}");
         }

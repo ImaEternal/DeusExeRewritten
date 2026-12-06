@@ -96,7 +96,7 @@ impl App {
             .and_then(|_| platform::steam_executable());
         let exe = steam
             .clone()
-            .or_else(|| self.install.as_ref().map(|i| i.executable.clone()));
+            .or_else(|| self.install.as_ref().map(|i| i.launch_exe()));
         // Deus Exe keeps its settings in the game folder only with -localdata.
         let localdata = self.paths.system_ini.starts_with(&self.game_root);
         let args = match (steam.is_some(), localdata) {

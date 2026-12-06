@@ -114,7 +114,7 @@ pub(crate) fn plan_launch(
         };
     }
     LaunchPlan {
-        program: install.executable.clone(),
+        program: install.launch_exe(),
         args: flags().chain(mod_args()).collect(),
         cwd: install.system_dir.clone(),
         env: Vec::new(),

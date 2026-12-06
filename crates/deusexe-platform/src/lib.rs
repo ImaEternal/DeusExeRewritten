@@ -87,6 +87,38 @@ fn detect_in_dir(dir: &Path) -> Option<Install> {
     Install::new(root, Source::Explicit)
 }
 
+/// The Steam edition's untouched game exe. Its `DeusEx.exe` can be a Steam-aware
+/// launcher that prints "Failed to find Steam" when run directly.
+pub const ORIGINAL_EXE: &str = "DeusEx 1112fm (Original EXE).exe";
+
+impl Install {
+    /// Every game exe present: `DeusEx.exe` and the original-exe copy, if any.
+    pub fn game_exes(&self) -> Vec<PathBuf> {
+        let mut exes = vec![self.executable.clone()];
+        for dir in [
+            self.system_dir.clone(),
+            self.system_dir.join("Alternative EXEs"),
+        ] {
+            let original = dir.join(ORIGINAL_EXE);
+            if original.is_file() {
+                exes.push(original);
+            }
+        }
+        exes
+    }
+
+    /// The exe to run directly: on a Steam install the original-exe copy when it
+    /// exists, otherwise `DeusEx.exe`.
+    pub fn launch_exe(&self) -> PathBuf {
+        if is_steam_install(self)
+            && let Some(original) = self.game_exes().into_iter().nth(1)
+        {
+            return original;
+        }
+        self.executable.clone()
+    }
+}
+
 /// Steam installs need to be started by Steam, otherwise their DeusEx.exe
 /// prints "Failed to find Steam" and exits.
 pub fn is_steam_install(install: &Install) -> bool {
@@ -313,5 +345,23 @@ mod tests {
     fn rejects_directories_without_the_game() {
         let root = temp_dir("empty");
         assert!(Install::new(root, Source::Explicit).is_none());
+    }
+
+    #[test]
+    fn steam_installs_run_the_original_exe_when_it_is_there() {
+        let dir = std::env::temp_dir().join(format!("dx-orig-exe-{}", std::process::id()));
+        let system = dir
+            .join("steamapps")
+            .join("common")
+            .join("Deus Ex")
+            .join("System");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("DeusEx.exe"), b"x").unwrap();
+        let install = Install::open(system.parent().unwrap()).unwrap();
+        assert_eq!(install.launch_exe(), install.executable);
+        std::fs::write(system.join(ORIGINAL_EXE), b"x").unwrap();
+        assert_eq!(install.launch_exe(), system.join(ORIGINAL_EXE));
+        assert_eq!(install.game_exes().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

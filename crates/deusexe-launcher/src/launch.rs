@@ -65,7 +65,10 @@ impl App {
         // The game's own exe is told not to let Windows scale its window.
         if engine.is_none()
             && let Some(install) = &self.install
-            && let Err(error) = display_fix::set_dpi_aware(&install.executable, self.dpi_fix)
+            && let Some(error) = install
+                .game_exes()
+                .iter()
+                .find_map(|exe| display_fix::set_dpi_aware(exe, self.dpi_fix).err())
         {
             self.error = Some(format!(
                 "Could not set the display compatibility flag: {error}"
