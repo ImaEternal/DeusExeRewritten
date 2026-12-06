@@ -269,15 +269,11 @@ impl Mesh {
                         if texel[3] < 8 {
                             continue;
                         }
-                        let specular = normal[2].abs().powf(24.0) * 0.75;
-                        let rim = (1.0 - normal[2].abs()).powf(3.0) * 0.28;
+                        let specular = normal[2].abs().powf(24.0) * 0.12;
                         (
-                            (texel[0] as f32 * light * tint[0] + 255.0 * specular + 80.0 * rim)
-                                .min(255.0) as u8,
-                            (texel[1] as f32 * light * tint[1] + 255.0 * specular + 95.0 * rim)
-                                .min(255.0) as u8,
-                            (texel[2] as f32 * light * tint[2] + 255.0 * specular + 115.0 * rim)
-                                .min(255.0) as u8,
+                            (texel[0] as f32 * light * tint[0] + 255.0 * specular).min(255.0) as u8,
+                            (texel[1] as f32 * light * tint[1] + 255.0 * specular).min(255.0) as u8,
+                            (texel[2] as f32 * light * tint[2] + 255.0 * specular).min(255.0) as u8,
                             texel[3],
                         )
                     } else {
