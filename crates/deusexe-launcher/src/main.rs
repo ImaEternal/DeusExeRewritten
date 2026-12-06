@@ -23,6 +23,10 @@ use model::Mesh;
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 const HERO: &[u8] = include_bytes!("../assets/hero.jpg");
 const LOGO_JSON: &str = include_str!("../assets/dxlogo/geometry.json");
+const PLAYER_MALE_JSON: &str = include_str!("../assets/player/male.json");
+const PLAYER_MALE_ATLAS: &[u8] = include_bytes!("../assets/player/male_atlas.png");
+const PLAYER_FEMALE_JSON: &str = include_str!("../assets/player/female.json");
+const PLAYER_FEMALE_ATLAS: &[u8] = include_bytes!("../assets/player/female_atlas.png");
 const RAJDHANI: &[u8] = include_bytes!("../assets/fonts/Rajdhani-Medium.ttf");
 const RAJDHANI_BOLD: &[u8] = include_bytes!("../assets/fonts/Rajdhani-SemiBold.ttf");
 const CHAKRA: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Medium.ttf");
@@ -89,6 +93,11 @@ struct App {
     logo: Mesh,
     logo_texture: TextureHandle,
     logo_time: f32,
+    player_male: Mesh,
+    player_female: Mesh,
+    player_male_texture: TextureHandle,
+    player_female_texture: TextureHandle,
+    player_time: f32,
     background: TextureHandle,
     icon: Option<TextureHandle>,
 }
@@ -165,6 +174,18 @@ impl App {
         let logo_texture =
             cc.egui_ctx
                 .load_texture("dxlogo", logo.render(0.0, 460, 230), TextureOptions::LINEAR);
+        let player_male = Mesh::from_json_with_texture(PLAYER_MALE_JSON, PLAYER_MALE_ATLAS);
+        let player_female = Mesh::from_json_with_texture(PLAYER_FEMALE_JSON, PLAYER_FEMALE_ATLAS);
+        let player_male_texture = cc.egui_ctx.load_texture(
+            "player-male",
+            player_male.render(std::f32::consts::PI, 300, 420),
+            TextureOptions::LINEAR,
+        );
+        let player_female_texture = cc.egui_ctx.load_texture(
+            "player-female",
+            player_female.render(std::f32::consts::PI, 300, 420),
+            TextureOptions::LINEAR,
+        );
         let background = decode_texture(&cc.egui_ctx, "backdrop", HERO);
         let icon = decode_texture_opt(&cc.egui_ctx, "icon", ICON);
 
@@ -191,6 +212,11 @@ impl App {
             logo,
             logo_texture,
             logo_time: 0.0,
+            player_male,
+            player_female,
+            player_male_texture,
+            player_female_texture,
+            player_time: 0.0,
             background,
             icon,
         }
@@ -767,84 +793,116 @@ impl App {
 
     fn profile_ui(&mut self, ui: &mut Ui) {
         panel(ui, "PLAYER PROFILE", |ui| {
+            let female = self.profile.as_ref().is_some_and(|p| p.female);
+            let texture = if female {
+                &self.player_female_texture
+            } else {
+                &self.player_male_texture
+            };
             let mut refresh = false;
-            match &self.profile {
-                Some(profile) => {
-                    ui.label(
-                        RichText::new(
-                            profile
-                                .character
-                                .clone()
-                                .unwrap_or_else(|| "Unknown character".to_owned()),
-                        )
-                        .size(22.0)
-                        .font(FontId::new(22.0, egui::FontFamily::Name("heading".into())))
-                        .color(Color32::WHITE),
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "{}  ·  latest save  ·  {}",
-                            profile
-                                .path
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or("save"),
-                            deusexe_core::crashfmt::timestamp(profile.modified)
-                        ))
-                        .size(10.0)
-                        .color(DIM),
-                    );
-                    ui.add_space(8.0);
-                    if profile.stats.is_empty() {
-                        ui.label(
-                            RichText::new("No readable stats in this save yet.")
+
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    match &self.profile {
+                        Some(profile) => {
+                            ui.label(
+                                RichText::new(
+                                    profile
+                                        .character
+                                        .clone()
+                                        .unwrap_or_else(|| "Unknown character".to_owned()),
+                                )
+                                .size(24.0)
+                                .font(FontId::new(
+                                    24.0,
+                                    egui::FontFamily::Name("heading".into()),
+                                ))
+                                .color(Color32::WHITE),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}  ·  latest save  ·  {}",
+                                    profile
+                                        .path
+                                        .file_name()
+                                        .and_then(|n| n.to_str())
+                                        .unwrap_or("save"),
+                                    deusexe_core::crashfmt::timestamp(profile.modified)
+                                ))
+                                .size(10.0)
+                                .color(DIM),
+                            );
+                            ui.add_space(10.0);
+                            if profile.stats.is_empty() {
+                                ui.label(
+                                    RichText::new("No readable stats in this save yet.")
+                                        .color(DIM)
+                                        .size(11.0),
+                                );
+                            } else {
+                                egui::Grid::new("profile_stats")
+                                    .num_columns(2)
+                                    .spacing([18.0, 8.0])
+                                    .show(ui, |ui| {
+                                        for (key, value) in &profile.stats {
+                                            ui.label(RichText::new(key).color(DIM).size(11.0));
+                                            ui.label(
+                                                RichText::new(value).color(TEXT).size(12.0),
+                                            );
+                                            ui.end_row();
+                                        }
+                                    });
+                            }
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(if female {
+                                    "Body: DeusExCharacters.GFM_Trench"
+                                } else {
+                                    "Body: DeusExCharacters.GM_Trench"
+                                })
                                 .color(DIM)
-                                .size(11.0),
-                        );
-                    } else {
-                        egui::Grid::new("profile_stats")
-                            .num_columns(4)
-                            .spacing([26.0, 8.0])
-                            .show(ui, |ui| {
-                                for (index, (key, value)) in profile.stats.iter().enumerate() {
-                                    ui.label(RichText::new(key).color(DIM).size(11.0));
-                                    ui.label(RichText::new(value).color(TEXT).size(12.0));
-                                    if index % 2 == 1 {
-                                        ui.end_row();
-                                    }
-                                }
-                            });
+                                .size(9.0),
+                            );
+                        }
+                        None => {
+                            ui.label(
+                                RichText::new("No save file found").size(22.0).color(DIM),
+                            );
+                            ui.label(
+                                RichText::new(
+                                    self.paths
+                                        .data_dir_or_game_root()
+                                        .join("Save")
+                                        .display()
+                                        .to_string(),
+                                )
+                                .size(10.0)
+                                .color(DIM),
+                            );
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new("Showing the default male JC model.")
+                                    .color(DIM)
+                                    .size(10.0),
+                            );
+                        }
                     }
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(
-                            "3D character preview will appear once the engine hook exports the pawn mesh.",
-                        )
-                        .color(DIM)
-                        .size(10.0)
-                        .italics(),
-                    );
-                }
-                None => {
-                    ui.label(RichText::new("No save file found.").color(DIM));
-                    ui.label(
-                        RichText::new(
-                            self.paths
-                                .data_dir_or_game_root()
-                                .join("Save")
-                                .display()
-                                .to_string(),
-                        )
-                        .size(10.0)
-                        .color(DIM),
-                    );
-                }
-            }
-            if ui.button("REFRESH PROFILE").clicked() {
-                refresh = true;
-            }
+                    ui.add_space(12.0);
+                    if ui.button("REFRESH PROFILE").clicked() {
+                        refresh = true;
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+                    ui.add(egui::Image::new((
+                        texture.id(),
+                        egui::vec2(300.0, 420.0),
+                    )));
+                });
+            });
+
             if refresh {
-                self.profile = save::latest(&self.paths.data_dir_or_game_root().join("Save"));
+                self.profile =
+                    save::latest(&self.paths.data_dir_or_game_root().join("Save"));
             }
         });
     }
@@ -872,6 +930,20 @@ impl eframe::App for App {
         let spin = (self.logo_time * 0.7).sin() * 0.55;
         let image = self.logo.render(spin, 460, 230);
         self.logo_texture.set(image, TextureOptions::LINEAR);
+        self.player_time += dt;
+        let female = self.profile.as_ref().is_some_and(|p| p.female);
+        let player_image = if female {
+            self.player_female
+                .render(std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5, 300, 420)
+        } else {
+            self.player_male
+                .render(std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5, 300, 420)
+        };
+        if female {
+            self.player_female_texture.set(player_image, TextureOptions::LINEAR);
+        } else {
+            self.player_male_texture.set(player_image, TextureOptions::LINEAR);
+        }
         self.poll_job(ctx);
 
         paint_background(ctx, &self.background);

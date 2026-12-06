@@ -13,6 +13,7 @@ pub struct SaveProfile {
     pub modified: u64,
     pub character: Option<String>,
     pub stats: Vec<(String, String)>,
+    pub female: bool,
 }
 
 pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
@@ -44,7 +45,15 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
     let bytes = std::fs::read(&path).ok()?;
     let mut character = None;
     let mut stats: Vec<(String, String)> = Vec::new();
-    for text in printable_strings(&bytes) {
+    let all_text: Vec<String> = printable_strings(&bytes);
+    let female = all_text.iter().any(|text| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("female1")
+            || lower.contains("bisfemale=true")
+            || lower.contains("jcdentonfemale")
+            || lower.contains("gfm_trench")
+    });
+    for text in &all_text {
         for (key, value) in properties(&text) {
             if key.eq_ignore_ascii_case("PlayerName")
                 || key.eq_ignore_ascii_case("CharacterName")
@@ -64,6 +73,7 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         modified,
         character,
         stats,
+        female,
     })
 }
 

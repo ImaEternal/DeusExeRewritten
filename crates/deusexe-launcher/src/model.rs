@@ -44,7 +44,15 @@ pub struct Mesh {
 
 impl Mesh {
     pub fn from_json(json: &str) -> Self {
-        let geometry: Geometry = serde_json::from_str(json).expect("DXLogo geometry");
+        Self::parse(json, None)
+    }
+
+    pub fn from_json_with_texture(json: &str, texture: &[u8]) -> Self {
+        Self::parse(json, Some(texture))
+    }
+
+    fn parse(json: &str, texture_override: Option<&[u8]>) -> Self {
+        let geometry: Geometry = serde_json::from_str(json).expect("mesh geometry");
         let mut vertices = Vec::new();
         let mut triangles = Vec::new();
         let mut texture_name = None;
@@ -74,12 +82,12 @@ impl Mesh {
             .and_then(|name| geometry.textures.get(name))
             .map(|info| info.file.as_str())
             .unwrap_or("");
-        let texture_bytes = match texture_path {
+        let texture_bytes = texture_override.unwrap_or_else(|| match texture_path {
             path if path.contains("DXLogoTex1") => {
                 include_bytes!("../assets/dxlogo/DeusExDeco_Skins_DXLogoTex1.png").as_slice()
             }
             _ => include_bytes!("../assets/icon.png").as_slice(),
-        };
+        });
         let image = image::load_from_memory(texture_bytes)
             .expect("logo texture")
             .to_rgba8();
@@ -284,5 +292,27 @@ mod tests {
         );
         println!("visible pixels: {visible}");
         assert!(visible > 5000, "logo should cover a meaningful area");
+    }
+}
+
+#[cfg(test)]
+mod player_tests {
+    use super::*;
+
+    #[test]
+    fn renders_player_mesh() {
+        let mesh = Mesh::from_json_with_texture(
+            include_str!("../assets/player/male.json"),
+            include_bytes!("../assets/player/male_atlas.png"),
+        );
+        let image = mesh.render(std::f32::consts::PI, 300, 420);
+        let visible = image.pixels.iter().filter(|p| p.a() > 0).count();
+        let mut rgba = Vec::with_capacity(300 * 420 * 4);
+        for pixel in &image.pixels {
+            rgba.extend_from_slice(&[pixel.r(), pixel.g(), pixel.b(), 255]);
+        }
+        let _ = image::save_buffer("/tmp/opencode/player-render.png", &rgba, 300, 420, image::ColorType::Rgba8);
+        println!("player visible pixels: {visible}");
+        assert!(visible > 5000);
     }
 }
