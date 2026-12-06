@@ -530,6 +530,67 @@ impl App {
     }
 
     fn settings_ui(&mut self, ui: &mut Ui) {
+        panel(ui, "FOLDERS", |ui| {
+            row(ui, "Save folder", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.save_dir_setting)
+                        .desired_width(380.0)
+                        .hint_text("default: Documents\\Deus Ex\\Save"),
+                );
+            });
+            row(ui, "Config file", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.config_file_setting)
+                        .desired_width(380.0)
+                        .hint_text("default: game System\\DeusEx.ini"),
+                );
+            });
+            ui.horizontal(|ui| {
+                if ui.button("APPLY FOLDERS").clicked() {
+                    match save_launcher_settings(
+                        &self.config_path,
+                        &self.game_root,
+                        &self.save_dir_setting,
+                        &self.config_file_setting,
+                    ) {
+                        Ok(()) => {
+                            self.notice = Some("Folder preferences saved.".into());
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(format!("Could not save folders: {error}")),
+                    }
+                }
+                if ui.button("OPEN SAVE FOLDER").clicked() {
+                    let dir = if !self.save_dir_setting.is_empty() {
+                        PathBuf::from(&self.save_dir_setting)
+                    } else if let Some(profile) = &self.profile {
+                        profile
+                            .path
+                            .parent()
+                            .unwrap_or(Path::new("."))
+                            .to_path_buf()
+                    } else {
+                        self.paths.data_dir_or_game_root().join("Save")
+                    };
+                    let dir = if dir.exists() {
+                        dir
+                    } else {
+                        self.paths.data_dir_or_game_root().to_path_buf()
+                    };
+                    self.open_folder(&dir);
+                }
+                if ui.button("OPEN CONFIG FILE").clicked() {
+                    let file = if !self.config_file_setting.is_empty() {
+                        PathBuf::from(&self.config_file_setting)
+                    } else {
+                        self.paths.system_ini.clone()
+                    };
+                    if let Err(error) = open_file(&file) {
+                        self.error = Some(error);
+                    }
+                }
+            });
+        });
         panel(ui, "DISPLAY", |ui| {
             row(ui, "Window mode", |ui| {
                 ui.radio_value(&mut self.mode, Mode::Borderless, "Borderless");
@@ -671,68 +732,6 @@ impl App {
         {
             self.save_settings();
         }
-        ui.add_space(10.0);
-        panel(ui, "FOLDERS", |ui| {
-            row(ui, "Save folder", |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.save_dir_setting)
-                        .desired_width(380.0)
-                        .hint_text("default: Documents\\Deus Ex\\Save"),
-                );
-            });
-            row(ui, "Config file", |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.config_file_setting)
-                        .desired_width(380.0)
-                        .hint_text("default: game System\\DeusEx.ini"),
-                );
-            });
-            ui.horizontal(|ui| {
-                if ui.button("APPLY FOLDERS").clicked() {
-                    match save_launcher_settings(
-                        &self.config_path,
-                        &self.game_root,
-                        &self.save_dir_setting,
-                        &self.config_file_setting,
-                    ) {
-                        Ok(()) => {
-                            self.notice = Some("Folder preferences saved.".into());
-                            self.error = None;
-                        }
-                        Err(error) => self.error = Some(format!("Could not save folders: {error}")),
-                    }
-                }
-                if ui.button("OPEN SAVE FOLDER").clicked() {
-                    let dir = if !self.save_dir_setting.is_empty() {
-                        PathBuf::from(&self.save_dir_setting)
-                    } else if let Some(profile) = &self.profile {
-                        profile
-                            .path
-                            .parent()
-                            .unwrap_or(Path::new("."))
-                            .to_path_buf()
-                    } else {
-                        self.paths.data_dir_or_game_root().join("Save")
-                    };
-                    let dir = if dir.exists() {
-                        dir
-                    } else {
-                        self.paths.data_dir_or_game_root().to_path_buf()
-                    };
-                    self.open_folder(&dir);
-                }
-                if ui.button("OPEN CONFIG FILE").clicked() {
-                    let file = if !self.config_file_setting.is_empty() {
-                        PathBuf::from(&self.config_file_setting)
-                    } else {
-                        self.paths.system_ini.clone()
-                    };
-                    if let Err(error) = open_file(&file) {
-                        self.error = Some(error);
-                    }
-                }
-            });
-        });
     }
 
     fn mods_ui(&mut self, ui: &mut Ui) {
@@ -1029,127 +1028,95 @@ impl App {
                 &self.player_male_texture
             };
             let mut refresh = false;
+            let mut open_save_dir = false;
 
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    match &self.profile {
-                        Some(profile) => {
+                ui.vertical(|ui| match &self.profile {
+                    Some(profile) => {
+                        ui.label(
+                            RichText::new(
+                                profile
+                                    .character
+                                    .clone()
+                                    .unwrap_or_else(|| "Unknown character".to_owned()),
+                            )
+                            .size(24.0)
+                            .font(FontId::new(24.0, egui::FontFamily::Name("heading".into())))
+                            .color(Color32::WHITE),
+                        );
+                        if let Some(description) = &profile.description {
+                            ui.label(RichText::new(description).size(13.0).color(CYAN));
+                        }
+                        if let Some(map) = &profile.map_name {
+                            ui.label(RichText::new(format!("Map: {map}")).size(10.0).color(DIM));
+                        }
+                        ui.label(
+                            RichText::new(format!(
+                                "{}  ·  latest save  ·  {}",
+                                profile
+                                    .path
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or("save"),
+                                deusexe_core::crashfmt::timestamp(profile.modified)
+                            ))
+                            .size(10.0)
+                            .color(DIM),
+                        );
+                        ui.add_space(10.0);
+                        if profile.stats.is_empty() {
                             ui.label(
                                 RichText::new(
-                                    profile
-                                        .character
-                                        .clone()
-                                        .unwrap_or_else(|| "Unknown character".to_owned()),
+                                    "No changed stats stored in this save (defaults are implicit).",
                                 )
-                                .size(24.0)
-                                .font(FontId::new(24.0, egui::FontFamily::Name("heading".into())))
-                                .color(Color32::WHITE),
-                            );
-                            if let Some(description) = &profile.description {
-                                ui.label(
-                                    RichText::new(description)
-                                        .size(13.0)
-                                        .color(CYAN),
-                                );
-                            }
-                            if let Some(map) = &profile.map_name {
-                                ui.label(RichText::new(format!("Map: {map}")).size(10.0).color(DIM));
-                            }
-                            ui.label(
-                                RichText::new(format!(
-                                    "{}  ·  latest save  ·  {}",
-                                    profile
-                                        .path
-                                        .file_name()
-                                        .and_then(|n| n.to_str())
-                                        .unwrap_or("save"),
-                                    deusexe_core::crashfmt::timestamp(profile.modified)
-                                ))
-                                .size(10.0)
-                                .color(DIM),
-                            );
-                            ui.add_space(10.0);
-                            if profile.stats.is_empty() {
-                                ui.label(
-                                    RichText::new("No changed stats stored in this save (defaults are implicit).")
-                                        .color(DIM)
-                                        .size(11.0),
-                                );
-                            } else {
-                                egui::Grid::new("profile_stats")
-                                    .num_columns(2)
-                                    .spacing([18.0, 8.0])
-                                    .show(ui, |ui| {
-                                        for (key, value) in &profile.stats {
-                                            ui.label(RichText::new(key).color(DIM).size(11.0));
-                                            ui.label(RichText::new(value).color(TEXT).size(12.0));
-                                            ui.end_row();
-                                        }
-                                    });
-                            }
-                            ui.add_space(8.0);
-                            ui.label(
-                                RichText::new(format!(
-                                    "Body: {}",
-                                    profile
-                                        .mesh
-                                        .as_deref()
-                                        .unwrap_or(if female {
-                                            "DeusExCharacters.GFM_Trench"
-                                        } else {
-                                            "DeusExCharacters.GM_Trench"
-                                        })
-                                ))
                                 .color(DIM)
-                                .size(9.0),
+                                .size(11.0),
                             );
-                        }
-                        None => {
-                            ui.label(RichText::new("No save file found").size(22.0).color(DIM));
-                            ui.label(
-                                RichText::new(
-                                    self.paths
-                                        .data_dir_or_game_root()
-                                        .join("Save")
-                                        .display()
-                                        .to_string(),
-                                )
-                                .size(10.0)
-                                .color(DIM),
-                            );
-                            ui.add_space(8.0);
-                            ui.label(
-                                RichText::new("Showing the default male JC model.")
-                                    .color(DIM)
-                                    .size(10.0),
-                            );
-                        }
-                    }
-                    ui.add_space(12.0);
-                    ui.label(RichText::new("Save file/folder").color(DIM).size(11.0));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.save_path_input)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("select a .dxs file or a slot folder"),
-                    );
-                    if ui.button("LOAD SELECTED SAVE").clicked() {
-                        let path = PathBuf::from(self.save_path_input.trim());
-                        self.profile = if path.is_dir() {
-                            save::latest(&path)
-                        } else if path.is_file() {
-                            save::from_file(&path)
                         } else {
-                            None
-                        };
-                        if self.profile.is_none() {
-                            self.error = Some("Could not read that save file/folder.".into());
-                        } else {
-                            self.error = None;
-                            self.notice = Some("Save loaded.".into());
+                            egui::Grid::new("profile_stats")
+                                .num_columns(2)
+                                .spacing([18.0, 8.0])
+                                .show(ui, |ui| {
+                                    for (key, value) in &profile.stats {
+                                        ui.label(RichText::new(key).color(DIM).size(11.0));
+                                        ui.label(RichText::new(value).color(TEXT).size(12.0));
+                                        ui.end_row();
+                                    }
+                                });
                         }
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(format!(
+                                "Body: {}",
+                                profile.mesh.as_deref().unwrap_or(if female {
+                                    "DeusExCharacters.GFM_Trench"
+                                } else {
+                                    "DeusExCharacters.GM_Trench"
+                                })
+                            ))
+                            .color(DIM)
+                            .size(9.0),
+                        );
                     }
-                    if ui.button("REFRESH PROFILE").clicked() {
-                        refresh = true;
+                    None => {
+                        ui.label(RichText::new("No save file found").size(22.0).color(DIM));
+                        ui.label(
+                            RichText::new(
+                                self.paths
+                                    .data_dir_or_game_root()
+                                    .join("Save")
+                                    .display()
+                                    .to_string(),
+                            )
+                            .size(10.0)
+                            .color(DIM),
+                        );
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Showing the default male JC model.")
+                                .color(DIM)
+                                .size(10.0),
+                        );
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
@@ -1158,7 +1125,7 @@ impl App {
                         .stroke(Stroke::new(1.0f32, LINE))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
-                            ui.add(egui::Image::new((texture.id(), egui::vec2(280.0, 380.0))));
+                            ui.add(egui::Image::new((texture.id(), egui::vec2(240.0, 330.0))));
                             ui.label(
                                 RichText::new("LATEST SAVE  ·  LIVE MODEL")
                                     .size(8.0)
@@ -1168,6 +1135,55 @@ impl App {
                 });
             });
 
+            ui.add_space(12.0);
+            ui.label(RichText::new("Save file/folder").color(DIM).size(11.0));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.save_path_input)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("select a .dxs file or a slot folder"),
+            );
+            ui.horizontal(|ui| {
+                if ui.button("LOAD SELECTED SAVE").clicked() {
+                    let path = PathBuf::from(self.save_path_input.trim());
+                    self.profile = if path.is_dir() {
+                        save::latest(&path)
+                    } else if path.is_file() {
+                        save::from_file(&path)
+                    } else {
+                        None
+                    };
+                    if self.profile.is_none() {
+                        self.error = Some("Could not read that save file/folder.".into());
+                    } else {
+                        self.error = None;
+                        self.notice = Some("Save loaded.".into());
+                    }
+                }
+                if ui.button("REFRESH PROFILE").clicked() {
+                    refresh = true;
+                }
+                open_save_dir = ui.button("OPEN SAVE FOLDER").clicked();
+            });
+
+            if open_save_dir {
+                let dir = if !self.save_dir_setting.is_empty() {
+                    PathBuf::from(&self.save_dir_setting)
+                } else if let Some(profile) = &self.profile {
+                    profile
+                        .path
+                        .parent()
+                        .unwrap_or(Path::new("."))
+                        .to_path_buf()
+                } else {
+                    self.paths.data_dir_or_game_root().join("Save")
+                };
+                let dir = if dir.exists() {
+                    dir
+                } else {
+                    self.paths.data_dir_or_game_root().to_path_buf()
+                };
+                self.open_folder(&dir);
+            }
             if refresh {
                 self.profile = load_latest_profile(
                     &self.paths,
@@ -1789,13 +1805,19 @@ fn load_latest_profile(
     game_root: &Path,
     override_dir: Option<&Path>,
 ) -> Option<save::SaveProfile> {
-    let mut candidates = Vec::new();
+    // An explicitly chosen folder is authoritative; only fall back to
+    // discovery when it contains no readable save.
     if let Some(dir) = override_dir {
-        candidates.push(dir.to_path_buf());
+        if let Some(profile) = save::latest(dir) {
+            return Some(profile);
+        }
     }
     if let Some(dir) = std::env::var_os("DEUSEXE_SAVE_DIR") {
-        candidates.push(PathBuf::from(dir));
+        if let Some(profile) = save::latest(Path::new(&dir)) {
+            return Some(profile);
+        }
     }
+    let mut candidates = Vec::new();
     candidates.push(paths.data_dir_or_game_root().join("Save"));
     candidates.push(game_root.join("Save"));
     if let Some(documents) = dirs::document_dir() {
