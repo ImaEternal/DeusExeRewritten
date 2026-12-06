@@ -311,7 +311,8 @@ mod player_tests {
         for pixel in &image.pixels {
             rgba.extend_from_slice(&[pixel.r(), pixel.g(), pixel.b(), 255]);
         }
-        let _ = image::save_buffer("/tmp/opencode/player-render.png", &rgba, 300, 420, image::ColorType::Rgba8);
+        let path = std::env::temp_dir().join("deusexe-player-render.png");
+        let _ = image::save_buffer(path, &rgba, 300, 420, image::ColorType::Rgba8);
         println!("player visible pixels: {visible}");
         assert!(visible > 5000);
     }

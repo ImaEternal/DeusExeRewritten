@@ -813,10 +813,7 @@ impl App {
                                         .unwrap_or_else(|| "Unknown character".to_owned()),
                                 )
                                 .size(24.0)
-                                .font(FontId::new(
-                                    24.0,
-                                    egui::FontFamily::Name("heading".into()),
-                                ))
+                                .font(FontId::new(24.0, egui::FontFamily::Name("heading".into())))
                                 .color(Color32::WHITE),
                             );
                             ui.label(
@@ -846,9 +843,7 @@ impl App {
                                     .show(ui, |ui| {
                                         for (key, value) in &profile.stats {
                                             ui.label(RichText::new(key).color(DIM).size(11.0));
-                                            ui.label(
-                                                RichText::new(value).color(TEXT).size(12.0),
-                                            );
+                                            ui.label(RichText::new(value).color(TEXT).size(12.0));
                                             ui.end_row();
                                         }
                                     });
@@ -865,9 +860,7 @@ impl App {
                             );
                         }
                         None => {
-                            ui.label(
-                                RichText::new("No save file found").size(22.0).color(DIM),
-                            );
+                            ui.label(RichText::new("No save file found").size(22.0).color(DIM));
                             ui.label(
                                 RichText::new(
                                     self.paths
@@ -893,16 +886,23 @@ impl App {
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                    ui.add(egui::Image::new((
-                        texture.id(),
-                        egui::vec2(300.0, 420.0),
-                    )));
+                    egui::Frame::new()
+                        .fill(PANEL_2)
+                        .stroke(Stroke::new(1.0f32, LINE))
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.add(egui::Image::new((texture.id(), egui::vec2(300.0, 420.0))));
+                            ui.label(
+                                RichText::new("LATEST SAVE  ·  LIVE MODEL")
+                                    .size(8.0)
+                                    .color(DIM),
+                            );
+                        });
                 });
             });
 
             if refresh {
-                self.profile =
-                    save::latest(&self.paths.data_dir_or_game_root().join("Save"));
+                self.profile = save::latest(&self.paths.data_dir_or_game_root().join("Save"));
             }
         });
     }
@@ -933,16 +933,24 @@ impl eframe::App for App {
         self.player_time += dt;
         let female = self.profile.as_ref().is_some_and(|p| p.female);
         let player_image = if female {
-            self.player_female
-                .render(std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5, 300, 420)
+            self.player_female.render(
+                std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5,
+                300,
+                420,
+            )
         } else {
-            self.player_male
-                .render(std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5, 300, 420)
+            self.player_male.render(
+                std::f32::consts::PI + (self.player_time * 0.6).sin() * 0.5,
+                300,
+                420,
+            )
         };
         if female {
-            self.player_female_texture.set(player_image, TextureOptions::LINEAR);
+            self.player_female_texture
+                .set(player_image, TextureOptions::LINEAR);
         } else {
-            self.player_male_texture.set(player_image, TextureOptions::LINEAR);
+            self.player_male_texture
+                .set(player_image, TextureOptions::LINEAR);
         }
         self.poll_job(ctx);
 
