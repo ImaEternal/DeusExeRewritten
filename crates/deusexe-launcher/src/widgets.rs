@@ -14,6 +14,10 @@ pub(crate) enum Icon {
     Save,
     User,
     Gear,
+    Chat,
+    Globe,
+    Cart,
+    Book,
 }
 
 pub(crate) fn icon_for(title: &str) -> Icon {
@@ -214,6 +218,77 @@ pub(crate) fn paint_icon_at(painter: &egui::Painter, icon: Icon, rect: egui::Rec
                 ],
                 stroke,
             ));
+        }
+        Icon::Chat => {
+            let body = egui::Rect::from_center_size(
+                c - egui::vec2(0.0, r * 0.15),
+                egui::vec2(r * 1.8, r * 1.3),
+            );
+            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - r * 0.5, body.bottom()),
+                    egui::pos2(c.x - r * 0.7, rect.bottom()),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - r * 0.7, rect.bottom()),
+                    egui::pos2(c.x - r * 0.1, body.bottom()),
+                ],
+                stroke,
+            );
+        }
+        Icon::Globe => {
+            painter.circle_stroke(c, r * 0.9, stroke);
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - r * 0.9, c.y),
+                    egui::pos2(c.x + r * 0.9, c.y),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x, c.y - r * 0.9),
+                    egui::pos2(c.x, c.y + r * 0.9),
+                ],
+                stroke,
+            );
+            let points: Vec<_> = (0..=16)
+                .map(|i| {
+                    let a = i as f32 / 16.0 * 2.0 * PI;
+                    egui::pos2(c.x + a.cos() * r * 0.4, c.y + a.sin() * r * 0.9)
+                })
+                .collect();
+            painter.add(egui::Shape::line(points, stroke));
+        }
+        Icon::Cart => {
+            painter.add(egui::Shape::line(
+                vec![
+                    egui::pos2(rect.left(), rect.top() + r * 0.2),
+                    egui::pos2(rect.left() + r * 0.4, rect.top() + r * 0.2),
+                    egui::pos2(rect.left() + r * 0.7, rect.bottom() - r * 0.5),
+                    egui::pos2(rect.right() - r * 0.2, rect.bottom() - r * 0.5),
+                    egui::pos2(rect.right(), rect.top() + r * 0.5),
+                    egui::pos2(rect.left() + r * 0.5, rect.top() + r * 0.5),
+                ],
+                stroke,
+            ));
+            for x in [rect.left() + r * 0.8, rect.right() - r * 0.3] {
+                painter.circle_filled(egui::pos2(x, rect.bottom() - r * 0.1), r * 0.15, color);
+            }
+        }
+        Icon::Book => {
+            let top = rect.top() + r * 0.2;
+            let bottom = rect.bottom() - r * 0.1;
+            for (a, b) in [(rect.left(), c.x), (c.x, rect.right())] {
+                painter.line_segment([egui::pos2(a, top), egui::pos2(a, bottom)], stroke);
+                painter.line_segment([egui::pos2(b, top), egui::pos2(b, bottom)], stroke);
+                painter.line_segment([egui::pos2(a, top), egui::pos2(b, top)], stroke);
+                painter.line_segment([egui::pos2(a, bottom), egui::pos2(b, bottom)], stroke);
+            }
         }
         Icon::Gear => {
             painter.circle_stroke(c, r * 0.45, stroke);

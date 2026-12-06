@@ -485,11 +485,7 @@ impl App {
                 ui.label(RichText::new(blurb).color(DIM).size(11.5));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.menu_button(RichText::new("LINKS v").font(mono(11.0)), |ui| {
-                    for (name, url) in COMMUNITY_LINKS {
-                        ui.hyperlink_to(*name, *url);
-                    }
-                });
+                links::links_menu(ui);
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(190.0, 100.0), egui::Sense::hover());
                 ui.painter().image(
@@ -579,24 +575,6 @@ pub(crate) fn decode_texture_opt(
         TextureOptions::LINEAR,
     ))
 }
-
-/// Communities and references shown in the LINKS menu.
-const COMMUNITY_LINKS: &[(&str, &str)] = &[
-    ("PlayDeusEx Discord", "https://discord.gg/FD2H3ZfZaJ"),
-    (
-        "More Deus Ex Discord servers",
-        "https://deusexhq.gitlab.io/kb/discord.html",
-    ),
-    (
-        "Deus Ex Network (servers, files)",
-        "https://www.deusexnetwork.com/",
-    ),
-    ("DXMP knowledge base", "https://deusexhq.gitlab.io/kb/"),
-    ("Deus Ex Alpha forums", "https://www.dxalpha.com/forum/"),
-    ("Deus Ex ModDB", "https://www.moddb.com/games/deus-ex"),
-    ("Deus Ex wiki", "https://deusex.fandom.com/"),
-    ("Deus Ex Constructor", "https://www.deusexconstructor.com/"),
-];
 
 impl App {
     /// The warning shown before an install; the install starts only on accept.
