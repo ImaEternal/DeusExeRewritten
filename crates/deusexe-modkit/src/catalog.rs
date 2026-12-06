@@ -140,8 +140,8 @@ pub const MODS: &[ModEntry] = &[
         blurb: "Total conversion set in Japan with a new campaign and weapons.",
         page: "https://www.moddb.com/mods/redsun-2020",
         download_id: Some(265481),
-        automatic: false,
-        note: "168 MB setup · 4.1 · RAR 7-Zip cannot read, install by hand",
+        automatic: true,
+        note: "168 MB setup · 4.1",
         category: Category::TotalConversion,
     },
     ModEntry {
@@ -200,8 +200,8 @@ pub const MODS: &[ModEntry] = &[
         blurb: "Community bugfix and modernization package: engine fixes, patch 1.112fm, translations and optional submods.",
         page: "https://www.moddb.com/mods/deus-ex-community-update",
         download_id: Some(247485),
-        automatic: false,
-        note: "1.4 GB installer · installer with its own steps, install by hand",
+        automatic: true,
+        note: "1.4 GB installer",
         category: Category::GameFixes,
     },
     ModEntry {
@@ -220,8 +220,8 @@ pub const MODS: &[ModEntry] = &[
         blurb: "High-resolution world, character and item texture restoration.",
         page: "https://www.moddb.com/mods/new-vision",
         download_id: Some(236176),
-        automatic: false,
-        note: "1 GB RAR · DXT 1.0 · RAR 7-Zip cannot read, install by hand",
+        automatic: true,
+        note: "1 GB RAR · DXT 1.0",
         category: Category::Cosmetics,
     },
     ModEntry {
@@ -360,8 +360,8 @@ pub const MODS: &[ModEntry] = &[
         blurb: "Adds dismemberment and blood effects.",
         page: "https://www.moddb.com/mods/deus-ex-gore-mod",
         download_id: Some(47748),
-        automatic: false,
-        note: "1.3 MB RAR · 2.0 · RAR 7-Zip cannot read, install by hand",
+        automatic: true,
+        note: "1.3 MB RAR · 2.0",
         category: Category::Cosmetics,
     },
 ];

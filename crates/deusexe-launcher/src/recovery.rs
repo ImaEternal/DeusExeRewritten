@@ -44,7 +44,7 @@ pub(crate) fn watch_exit(mut child: std::process::Child, config_path: PathBuf) {
 }
 
 /// Plain-language reading of the Windows start-up failures people hit most.
-fn windows_hint(code: u32) -> Option<&'static str> {
+pub(crate) fn windows_hint(code: u32) -> Option<&'static str> {
     match code {
         0xC000_007B => Some(
             "a program or DLL of the wrong kind (32-bit and 64-bit mixed). Reinstall the Visual C++ x64 runtime, and check no 32-bit copy of the engine's DLLs sits in the game or System folder.",

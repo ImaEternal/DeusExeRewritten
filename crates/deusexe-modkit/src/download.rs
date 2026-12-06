@@ -196,8 +196,18 @@ fn moddb_install_at(
     };
     let named = temp.path().join(format!("mod.{extension}"));
     std::fs::rename(&archive, &named).map_err(|e| format!("cannot prepare archive: {e}"))?;
-    install_archive(game_root, mod_name, &named)
-        .map_err(|error| format!("{error} (downloaded {final_url})"))
+    let result = install_archive(game_root, mod_name, &named)
+        .map_err(|error| format!("{error} (downloaded {final_url})"));
+    if result.is_err()
+        && let Some(keep) = std::env::var_os("DEUSEXE_KEEP_FAILED")
+    {
+        let _ = std::fs::create_dir_all(&keep);
+        let _ = std::fs::copy(
+            &named,
+            std::path::Path::new(&keep).join(format!("{mod_name}.{extension}")),
+        );
+    }
+    result
 }
 
 /// Latest release id from the mod's public download RSS feed. Used for
@@ -467,6 +477,15 @@ pub fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
 
 fn extract_installer(installer: &Path, dest: &Path) -> Result<(), String> {
     let head = read_head(installer, 4 * 1024 * 1024)?;
+    // A WinZip self-extractor is a ZIP behind a stub; the zip reader finds
+    // its central directory at the end of the file.
+    if File::open(installer)
+        .ok()
+        .and_then(|f| zip::ZipArchive::new(f).ok())
+        .is_some()
+    {
+        return extract_zip(installer, dest);
+    }
     if let Some(offset) = seven_zip_sfx_offset(&head) {
         return extract_7z_sfx(installer, offset, dest);
     }
@@ -492,6 +511,19 @@ fn extract_installer(installer: &Path, dest: &Path) -> Result<(), String> {
 
 fn extract_with_7z(installer: &Path, dest: &Path) -> Result<(), String> {
     let tool = find_7z().ok_or("7-Zip is not installed")?;
+    // unrar reads the RAR variants a stock 7-Zip build refuses.
+    if installer
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("rar"))
+        && std::process::Command::new("unrar")
+            .args(["x", "-o+", "-y"])
+            .arg(installer)
+            .arg(format!("{}/", dest.display()))
+            .output()
+            .is_ok_and(|o| o.status.success())
+    {
+        return Ok(());
+    }
     let output = std::process::Command::new(&tool)
         .arg("x")
         .arg("-y")
