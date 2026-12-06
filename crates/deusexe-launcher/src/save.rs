@@ -17,7 +17,6 @@ pub struct SaveProfile {
     pub mesh: Option<String>,
     pub stats: Vec<(String, String)>,
     pub female: bool,
-    pub skins: Vec<String>,
 }
 
 pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
@@ -71,7 +70,6 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
             mesh: parsed.mesh,
             stats: parsed.stats,
             female: parsed.female,
-            skins: parsed.skins,
         });
     }
     if let Some(description) = description {
@@ -85,7 +83,6 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
             mesh: None,
             stats: Vec::new(),
             female: false,
-            skins: Vec::new(),
         });
     }
 
@@ -139,7 +136,6 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         mesh: None,
         stats,
         female,
-        skins,
     })
 }
 
@@ -214,7 +210,6 @@ pub fn from_file(path: &Path) -> Option<SaveProfile> {
             mesh: parsed.mesh,
             stats: parsed.stats,
             female: parsed.female,
-            skins: parsed.skins,
         });
     }
     None
