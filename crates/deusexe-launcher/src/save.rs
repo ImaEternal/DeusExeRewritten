@@ -29,8 +29,54 @@ pub fn latest(save_dir: &Path) -> Option<SaveProfile> {
         }
     }
     saves.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    let (modified, path) = saves.into_iter().next()?;
+    // Real package parsing first: combines the slot's level package with its
+    // SaveInfo and reads PlayerPawn properties properly.
+    let mut best: Option<(u64, PathBuf, crate::dxsave::ParsedSave)> = None;
+    let mut description = None;
+    for (modified, path) in saves.iter().take(16) {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let Some(parsed) = crate::dxsave::parse(&bytes) else {
+            continue;
+        };
+        if description.is_none() {
+            description = parsed.description.clone();
+        }
+        let score = parsed.skins.len() + parsed.stats.len() + parsed.character.is_some() as usize;
+        if score > 0
+            && best
+                .as_ref()
+                .map(|(_, _, b)| score > b.skins.len() + b.stats.len())
+                .unwrap_or(true)
+        {
+            best = Some((*modified, path.clone(), parsed));
+        }
+    }
+    if let Some((modified, path, parsed)) = best {
+        let character = parsed.character.clone().or(description);
+        return Some(SaveProfile {
+            path,
+            modified,
+            character,
+            stats: parsed.stats,
+            female: parsed.female,
+            skins: parsed.skins,
+        });
+    }
+    if let Some(description) = description {
+        let (modified, path) = saves.first()?.clone();
+        return Some(SaveProfile {
+            path,
+            modified,
+            character: Some(description),
+            stats: Vec::new(),
+            female: false,
+            skins: Vec::new(),
+        });
+    }
 
+    let (modified, path) = saves.into_iter().next()?;
     let bytes = std::fs::read(&path).ok()?;
     let mut character = None;
     let mut stats: Vec<(String, String)> = Vec::new();
@@ -154,9 +200,9 @@ fn collect_saves(dir: &Path, saves: &mut Vec<(u64, PathBuf)>) {
 }
 
 fn is_save_file(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        e.eq_ignore_ascii_case("dxs") || e.eq_ignore_ascii_case("sav")
-    })
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("dxs") || e.eq_ignore_ascii_case("sav"))
 }
 
 fn printable_strings(bytes: &[u8]) -> Vec<String> {
