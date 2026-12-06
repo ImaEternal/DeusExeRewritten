@@ -792,7 +792,31 @@ fn safe_relative(name: &str) -> Option<PathBuf> {
     (!clean.as_os_str().is_empty()).then_some(clean)
 }
 
+/// Setup-creator packs (The Nameless Mod) wrap the real mod folder next to a
+/// `Setup.exe` and a copy of the base game's System folder. Installing the
+/// wrapper would drop a second game engine into the mod list.
+fn wrapped_mod(extracted: &Path) -> Option<PathBuf> {
+    let has_setup = std::fs::read_dir(extracted).ok()?.flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("setup.exe")
+    });
+    if !has_setup {
+        return None;
+    }
+    let mut mods = std::fs::read_dir(extracted)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("System").is_dir() && p.join("Maps").is_dir());
+    let found = mods.next()?;
+    mods.next().is_none().then_some(found)
+}
+
 fn find_content_root(extracted: &Path) -> Result<PathBuf, String> {
+    if let Some(inner) = wrapped_mod(extracted) {
+        return Ok(inner);
+    }
     if extracted.join("System").is_dir() {
         return Ok(extracted.to_path_buf());
     }
@@ -1049,6 +1073,35 @@ mod tests {
             count
         );
         assert!(count > 0);
+    }
+
+    #[test]
+    fn setup_wrapper_installs_the_inner_mod_folder() {
+        let dir = temp("wrapper");
+        for sub in ["System", "TNM2/System", "TNM2/Maps"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        std::fs::write(dir.join("Setup.exe"), b"x").unwrap();
+        assert_eq!(find_content_root(&dir).unwrap(), dir.join("TNM2"));
+        std::fs::remove_file(dir.join("Setup.exe")).unwrap();
+        assert_eq!(find_content_root(&dir).unwrap(), dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "downloads ~1.2 GB installer from ModDB"]
+    fn live_nameless_content_update() {
+        let game = temp("live-nameless-cu");
+        let installed = moddb_install(&game, "Nameless", 298128).unwrap();
+        for entry in std::fs::read_dir(&installed).unwrap().flatten() {
+            println!("top: {}", entry.file_name().to_string_lossy());
+        }
+        println!(
+            "system files: {}",
+            std::fs::read_dir(installed.join("System"))
+                .map(|d| d.count())
+                .unwrap_or(0)
+        );
     }
 
     #[test]
