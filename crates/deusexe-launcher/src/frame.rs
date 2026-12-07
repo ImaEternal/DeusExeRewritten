@@ -4,6 +4,8 @@ use crate::*;
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        tray::reap(&mut self.tray);
+        self.update_ui(ctx);
         // Nothing animates while the window is hidden or in the background, so
         // the launcher idles at zero CPU until egui gets an event again.
         let animate = ctx.input(|i| {

@@ -120,10 +120,14 @@ pub(crate) struct App {
     pub(crate) install_issues: Vec<String>,
     /// Save slots found in the save folder, newest first.
     pub(crate) slots: Vec<save::Slot>,
+    pub(crate) upd: selfupdate::State,
+    /// The tray icon shown while the game runs.
+    pub(crate) tray: Option<tray::Tray>,
 }
 
 impl App {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        tray::remember_window(cc);
         let mut options = Options::parse(std::env::args().skip(1));
         options.apply_environment(
             std::env::var_os(ENV_LOCAL_DATA),
@@ -223,8 +227,7 @@ impl App {
             .unwrap_or_default();
         let logo = Mesh::from_json(LOGO_JSON);
         let recovery = crashed_last_time(&paths.system_dir);
-        let intro_pending = launcher_value(&config_path, "IntroSeen").is_none()
-            || std::env::var_os("DEUSEXE_INTRO").is_some();
+        let intro_pending = true;
         let rain_on = launcher_value(&config_path, "Rain").as_deref() != Some("0")
             && std::env::var_os("DEUSEXE_NO_RAIN").is_none();
         let logo_texture = cc.egui_ctx.load_texture(
@@ -292,6 +295,8 @@ impl App {
             shots: ShotsState::default(),
             install_issues,
             slots,
+            upd: selfupdate::State::start(),
+            tray: None,
         }
     }
 

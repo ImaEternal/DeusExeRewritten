@@ -11,6 +11,9 @@ pub struct Asset {
     pub url: String,
     #[serde(default)]
     pub size: u64,
+    /// `sha256:<hex>` as GitHub reports it for the uploaded file.
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

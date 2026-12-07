@@ -34,6 +34,8 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "a
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.15", default-features = false }
 deusexe-win = { path = "../deusexe-win" }
+tray-icon = { version = "0.19", default-features = false }
+raw-window-handle = "0.6"
 
 [build-dependencies]
 winresource = "0.1"

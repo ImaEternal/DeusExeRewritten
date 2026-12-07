@@ -15,8 +15,9 @@ use windows_sys::Win32::UI::Input::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetSystemMetrics, GetWindowLongW, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SetWindowLongW, SetWindowPos, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SWP_FRAMECHANGED, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongW,
+    SetWindowPos, ShowWindow, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,23 @@ pub enum BorderlessMode {
 /// for it or the game crashes at start-up.
 pub fn disable_dep() -> bool {
     unsafe { SetProcessDEPPolicy(0) != 0 }
+}
+
+/// Hides a window (no taskbar button) or brings it back in front.
+pub fn set_window_visible(hwnd: isize, visible: bool) {
+    let hwnd = hwnd as HWND;
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        if visible {
+            ShowWindow(hwnd, SW_SHOW);
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        } else {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
 }
 
 /// Restyles an existing game window. Safe to call on window recreation.

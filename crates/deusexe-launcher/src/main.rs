@@ -23,9 +23,11 @@ mod plan;
 mod rain;
 mod recovery;
 mod save;
+mod selfupdate;
 mod shots;
 mod tabs;
 mod theme;
+mod tray;
 mod widgets;
 
 use std::path::{Path, PathBuf};

@@ -50,7 +50,7 @@ A fast, native launcher and mod manager for **Deus Ex (2000)**, written in Rust.
 
 | First run | Launch |
 |---|---|
-| ![First-run intro](docs/screenshots/intro.gif) | ![Launch animation](docs/screenshots/launch.gif) |
+| ![Start-up intro](docs/screenshots/intro.gif) | ![Launch animation](docs/screenshots/launch.gif) |
 
 ### Features up close
 
@@ -108,6 +108,8 @@ The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com
 ## Display and graphics
 
 - **Resolution check:** the launcher knows your screen size and warns when the chosen resolution runs off the edges, has no matching fullscreen mode, or is a different shape from the screen and would stretch. **Fit screen** sets it to match.
+- **Updates itself (Windows):** on start the launcher checks the latest GitHub release and offers it. Updating downloads it, checks it against the checksum GitHub lists, and replaces the exe in its own folder, so it stays in your game folder. The old exe is deleted on the next start.
+- **Tray while you play (Windows):** starting the game hides the launcher in the tray; it comes back when the game closes, or when you click the tray icon. Steam launches leave it visible.
 - **High-DPI fix:** a checkbox (on by default) tells Windows not to scale the game's window on high-DPI screens, the usual reason a high resolution spills past the screen. It sets a per-program compatibility flag for the game's exe and can be switched off.
 - **Borderless on the stock game:** the original `DeusEx.exe` has no borderless mode. The launcher notices, and at save time uses fullscreen at the same size instead (at your desktop size that looks identical and does not change the display mode).
 - **Ultrawide:** the field of view is worked out from the resolution (wider screens get a wider view so the picture is not zoomed in) and written for the stock exe; Deus Exe's own launcher does this itself. Ultrawide sizes such as 2560x1080, 3440x1440 and 3840x1600 are offered when your display supports them.

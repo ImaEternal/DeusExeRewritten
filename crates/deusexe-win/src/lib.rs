@@ -12,5 +12,6 @@ pub mod window;
 pub use display::{desktop_size, resolutions};
 pub use plugins::Plugin;
 pub use window::{
-    BorderlessMode, disable_dep, make_borderless, register_raw_mouse, unregister_raw_mouse,
+    BorderlessMode, disable_dep, make_borderless, register_raw_mouse, set_window_visible,
+    unregister_raw_mouse,
 };

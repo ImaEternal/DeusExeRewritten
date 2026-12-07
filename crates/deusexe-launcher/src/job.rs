@@ -51,11 +51,13 @@ impl App {
                     self.mp_scan = None;
                     self.refresh_mods();
                     self.refresh_engines();
+                    self.restart_after_update(true);
                     return;
                 }
                 Ok(JobMsg::Done(Err(error))) => {
                     self.error = Some(error);
                     self.notice = None;
+                    self.restart_after_update(false);
                     return;
                 }
                 Err(TryRecvError::Empty) => {

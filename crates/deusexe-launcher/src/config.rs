@@ -229,13 +229,6 @@ pub(crate) fn mod_executable(dir: &Path) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-/// Records that the first-run intro has played.
-pub(crate) fn mark_intro_seen(path: &Path) {
-    let mut ini = read_ini(path).unwrap_or_default();
-    ini.set("Launcher", "IntroSeen", "1");
-    let _ = write_ini(path, &ini);
-}
-
 /// `launcher.ini`, in the user's config folder (beside the exe as a fallback).
 pub(crate) fn launcher_ini() -> PathBuf {
     dirs::config_dir()

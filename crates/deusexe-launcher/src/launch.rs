@@ -82,6 +82,9 @@ impl App {
             .spawn()
         {
             Ok(child) => {
+                if tray::is_game_process(&plan.program) {
+                    self.tray = tray::hide();
+                }
                 watch_exit(child, self.config_path.clone());
                 self.error = None;
                 self.notice = Some(if safe {

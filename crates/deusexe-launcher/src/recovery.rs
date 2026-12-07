@@ -39,6 +39,7 @@ pub(crate) fn watch_exit(mut child: std::process::Child, config_path: PathBuf) {
             last_run_file(&config_path),
             format!("[LastRun]\nExit={end}\n"),
         );
+        crate::tray::show();
     });
 }
 

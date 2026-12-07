@@ -1,4 +1,4 @@
-//! First-run sequence: the screen goes dark, a greeting types out, a fake
+//! Start-up sequence: the screen goes dark, a greeting types out, a fake
 //! login fills in, then the launcher fades up. Any click skips it.
 
 use crate::*;
@@ -22,9 +22,6 @@ impl App {
         if self.intro_pending {
             self.intro_pending = false;
             self.intro = Some(now);
-            if std::env::var_os("DEUSEXE_INTRO").is_none() {
-                mark_intro_seen(&self.config_path);
-            }
         }
         let Some(start) = self.intro else {
             return;
