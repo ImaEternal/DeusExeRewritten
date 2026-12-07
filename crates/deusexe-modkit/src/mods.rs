@@ -117,6 +117,44 @@ pub fn write_overlay_manifest(
     std::fs::write(manifest_path(game_root, name), text).map_err(|e| e.to_string())
 }
 
+fn backup_dir(game_root: &Path, name: &str) -> PathBuf {
+    game_root.join(format!(".overlay-{name}-backup"))
+}
+
+/// Copies the game's original versions of `files` (paths relative to the game folder; missing ones are skipped) so
+/// removing the mod can put them back.
+pub fn write_overlay_backup(game_root: &Path, name: &str, files: &[PathBuf]) -> Result<(), String> {
+    let dir = backup_dir(game_root, name);
+    for rel in files {
+        let source = game_root.join(rel);
+        if !source.is_file() {
+            continue;
+        }
+        let dest = dir.join(rel);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(&source, &dest).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn restore_backup(game_root: &Path, name: &str) {
+    fn walk(dir: &Path, base: &Path, game_root: &Path) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, base, game_root);
+            } else if let Ok(rel) = path.strip_prefix(base) {
+                let _ = std::fs::copy(&path, game_root.join(rel));
+            }
+        }
+    }
+    let dir = backup_dir(game_root, name);
+    walk(&dir, &dir, game_root);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Files the Nameless Mod's installer added before manifests existed: its own names only, never shared drivers.
 fn legacy_overlay_file(name: &str, rel: &str) -> bool {
     if !name.eq_ignore_ascii_case("TNM2") {
@@ -128,7 +166,7 @@ fn legacy_overlay_file(name: &str, rel: &str) -> bool {
         && (file.starts_with("tnm")
             || file.starts_with("dxogg")
             || file.starts_with("boost_regex")))
-        || (lower.starts_with("help/") && (file.starts_with("tnm") || file == "logo.bmp"))
+        || (lower.starts_with("help/") && file.starts_with("tnm"))
         || matches!(
             lower.as_str(),
             "system/umenu.u"
@@ -144,11 +182,22 @@ fn legacy_overlay_file(name: &str, rel: &str) -> bool {
 /// mod's own manifest (or, for old Nameless installs, its known names) are touched; a path that escapes the game
 /// folder is ignored.
 fn remove_overlay_files(game_root: &Path, name: &str) {
+    restore_backup(game_root, name);
     let manifest = manifest_path(game_root, name);
-    let listed: Vec<String> = match std::fs::read_to_string(&manifest) {
+    let mut listed: Vec<String> = match std::fs::read_to_string(&manifest) {
         Ok(text) => text.lines().map(str::to_owned).collect(),
         Err(_) => legacy_overlay_candidates(game_root, name),
     };
+    // Files the mod wrote after install (TNM.ini, logs) are in no manifest; its own `tnm*` names are safe to sweep.
+    listed.extend(
+        legacy_overlay_candidates(game_root, name)
+            .into_iter()
+            .filter(|rel| {
+                rel.rsplit('/')
+                    .next()
+                    .is_some_and(|f| f.to_ascii_lowercase().starts_with("tnm"))
+            }),
+    );
     for rel in listed {
         let path = Path::new(&rel);
         if rel.is_empty()
@@ -159,9 +208,27 @@ fn remove_overlay_files(game_root: &Path, name: &str) {
         {
             continue;
         }
-        let _ = std::fs::remove_file(game_root.join(path));
+        if std::fs::remove_file(game_root.join(path)).is_ok() {
+            prune_empty_parents(game_root, path);
+        }
     }
     let _ = std::fs::remove_file(manifest);
+}
+
+/// Removes folders the mod created that its removal left empty; `remove_dir` refuses non-empty ones, and base-game
+/// folders are never touched.
+fn prune_empty_parents(game_root: &Path, rel: &Path) {
+    for dir in rel.ancestors().skip(1) {
+        let Some(top) = dir.file_name().and_then(|n| n.to_str()) else {
+            break;
+        };
+        if BASE_DIRS.iter().any(|b| b.eq_ignore_ascii_case(top)) && dir.components().count() == 1 {
+            break;
+        }
+        if std::fs::remove_dir(game_root.join(dir)).is_err() {
+            break;
+        }
+    }
 }
 
 fn legacy_overlay_candidates(game_root: &Path, name: &str) -> Vec<String> {
@@ -278,5 +345,51 @@ mod tests {
         assert!(!root.join("System/TNM.u").exists());
         assert!(!root.join("System/DXOgg.dll").exists());
         assert!(!root.join("System/UMenu.u").exists());
+    }
+
+    #[test]
+    fn removing_an_overlay_mod_restores_the_originals_it_changed() {
+        let root = temp("overlay-restore");
+        std::fs::create_dir_all(root.join("System")).unwrap();
+        std::fs::create_dir_all(root.join("TNM2")).unwrap();
+        std::fs::write(root.join("System/DeusEx.ini"), b"original").unwrap();
+        std::fs::write(root.join("System/Engine.u"), b"original").unwrap();
+        write_overlay_backup(
+            &root,
+            "TNM2",
+            &[
+                PathBuf::from("System/DeusEx.ini"),
+                PathBuf::from("System/Engine.u"),
+            ],
+        )
+        .unwrap();
+        std::fs::write(root.join("System/DeusEx.ini"), b"modded").unwrap();
+        std::fs::write(root.join("System/Engine.u"), b"modded").unwrap();
+        remove(&root, "TNM2").unwrap();
+        assert_eq!(
+            std::fs::read(root.join("System/DeusEx.ini")).unwrap(),
+            b"original"
+        );
+        assert_eq!(
+            std::fs::read(root.join("System/Engine.u")).unwrap(),
+            b"original"
+        );
+        assert!(!root.join(".overlay-TNM2-backup").exists());
+    }
+
+    #[test]
+    fn overlay_removal_sweeps_generated_tnm_files_and_empty_folders() {
+        let root = temp("overlay-generated");
+        std::fs::create_dir_all(root.join("System/TNMLibs")).unwrap();
+        std::fs::create_dir_all(root.join("TNM2")).unwrap();
+        std::fs::write(root.join("System/Engine.dll"), b"base").unwrap();
+        std::fs::write(root.join("System/TNMLibs/a.dll"), b"mod").unwrap();
+        std::fs::write(root.join("System/TNMUser.ini"), b"generated").unwrap();
+        write_overlay_manifest(&root, "TNM2", &[PathBuf::from("System/TNMLibs/a.dll")]).unwrap();
+        remove(&root, "TNM2").unwrap();
+        assert!(root.join("System/Engine.dll").is_file());
+        assert!(!root.join("System/TNMUser.ini").exists());
+        assert!(!root.join("System/TNMLibs").exists());
+        assert!(root.join("System").is_dir());
     }
 }

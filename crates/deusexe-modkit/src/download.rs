@@ -520,6 +520,7 @@ pub fn install_overlay(game_root: &Path, folder: &str, archive: &Path) -> Result
     }
     remove_stream_leftovers(&root);
     let mut created: Vec<PathBuf> = Vec::new();
+    let mut conflicts: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(&root)
         .map_err(|e| e.to_string())?
         .flatten()
@@ -534,8 +535,12 @@ pub fn install_overlay(game_root: &Path, folder: &str, archive: &Path) -> Result
             &game_root.join(&name),
             Path::new(&name),
             &mut created,
+            &mut conflicts,
         )?;
     }
+    // The base game's own copies of anything the mod collides with, plus its core configs the mod may rewrite.
+    conflicts.extend(["System/DeusEx.ini", "System/User.ini"].map(PathBuf::from));
+    crate::mods::write_overlay_backup(game_root, folder, &conflicts)?;
     // Remembered so removing the mod takes out exactly what it added (and nothing the game or other mods own).
     crate::mods::write_overlay_manifest(game_root, folder, &created)?;
     Ok(target)
@@ -548,6 +553,7 @@ fn copy_missing(
     to: &Path,
     rel: &Path,
     created: &mut Vec<PathBuf>,
+    conflicts: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
     for entry in std::fs::read_dir(from)
@@ -558,10 +564,12 @@ fn copy_missing(
         let dest = to.join(entry.file_name());
         let dest_rel = rel.join(entry.file_name());
         if source.is_dir() {
-            copy_missing(&source, &dest, &dest_rel, created)?;
+            copy_missing(&source, &dest, &dest_rel, created, conflicts)?;
         } else if !dest.exists() {
             std::fs::copy(&source, &dest).map_err(|e| e.to_string())?;
             created.push(dest_rel);
+        } else {
+            conflicts.push(dest_rel);
         }
     }
     Ok(())
