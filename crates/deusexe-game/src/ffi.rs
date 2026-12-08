@@ -34,30 +34,30 @@ unsafe extern "C" {
     pub fn app_exit();
 }
 
-#[link(name = "Core")]
+#[link(name = "Core", kind = "dylib")]
 unsafe extern "C" {
-    #[link_name = "__imp_?GConfig@@3PAVFConfigCache@@A"]
+    #[link_name = "?GConfig@@3PAVFConfigCache@@A"]
     pub static mut GCONFIG: *mut c_void;
-    #[link_name = "__imp_?GLog@@3PAVFOutputDevice@@A"]
+    #[link_name = "?GLog@@3PAVFOutputDevice@@A"]
     pub static mut GLOG: *mut c_void;
-    #[link_name = "__imp_?GError@@3PAVFOutputDeviceError@@A"]
+    #[link_name = "?GError@@3PAVFOutputDeviceError@@A"]
     pub static mut GERROR: *mut c_void;
-    #[link_name = "__imp_?GFileManager@@3PAVFFileManager@@A"]
+    #[link_name = "?GFileManager@@3PAVFFileManager@@A"]
     pub static mut GFILEMANAGER: *mut c_void;
-    #[link_name = "__imp_?GMalloc@@3PAVFMalloc@@A"]
+    #[link_name = "?GMalloc@@3PAVFMalloc@@A"]
     pub static mut GMALLOC: *mut c_void;
     /// Array of MSVC member-function pointers; opaque on purpose.
-    #[link_name = "__imp_?GNatives@@3PAP8UObject@@AEXAAUFFrame@@QAX@ZA"]
+    #[link_name = "?GNatives@@3PAP8UObject@@AEXAAUFFrame@@QAX@ZA"]
     pub static mut GNATIVES: *mut c_void;
-    #[link_name = "__imp_?GIsCriticalError@@3HA"]
+    #[link_name = "?GIsCriticalError@@3HA"]
     pub static mut GISCRITICALERROR: i32;
-    #[link_name = "__imp_?GIsRequestingExit@@3HA"]
+    #[link_name = "?GIsRequestingExit@@3HA"]
     pub static mut GISREQUESTINGEXIT: i32;
-    #[link_name = "__imp_?GIsStarted@@3HA"]
+    #[link_name = "?GIsStarted@@3HA"]
     pub static mut GISSTARTED: i32;
-    #[link_name = "__imp_?GIsServer@@3HA"]
+    #[link_name = "?GIsServer@@3HA"]
     pub static mut GISSERVER: i32;
-    #[link_name = "__imp_?GIsClient@@3HA"]
+    #[link_name = "?GIsClient@@3HA"]
     pub static mut GISCLIENT: i32;
 }
 

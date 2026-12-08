@@ -23,8 +23,21 @@ fn main() {
         return;
     }
 
+    println!("cargo:rerun-if-changed=shim/devices.cpp");
+    println!("cargo:rerun-if-changed=shim/boot.cpp");
     let mut build = cc::Build::new();
-    build.cpp(true).file("shim/devices.cpp");
+    build.cpp(true).file("shim/devices.cpp").file("shim/boot.cpp");
+    build
+        .define("UNICODE", None)
+        .define("_UNICODE", None)
+        .define("WIN32", None)
+        .define("NOMINMAX", None)
+        .define("_USE_MATH_DEFINES", None)
+        .flag("-Zc:forScope-")
+        .flag("-Zc:wchar_t-")
+        .flag("-Zc:twoPhase-")
+        .flag("-permissive")
+        .flag("-w");
     for inc in [
         "Core/Inc",
         "Engine/Inc",
@@ -38,5 +51,8 @@ fn main() {
         .flag_if_supported("/EHsc")
         .flag_if_supported("-fexceptions");
     build.compile("deusexe_devices");
+    println!("cargo:rustc-link-arg=/NXCOMPAT:NO");
+    println!("cargo:rustc-link-arg=/STACK:2097152");
+    println!("cargo:rustc-link-arg=/LARGEADDRESSAWARE");
     println!("cargo:rustc-cfg=deusex_shim");
 }

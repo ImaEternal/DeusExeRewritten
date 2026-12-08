@@ -43,7 +43,11 @@ pub fn run() -> i32 {
 
     let exit_code = match engine::devices() {
         Some(devices) => unsafe {
-            let mut package: Vec<u16> = "Launch".encode_utf16().collect();
+            let pkg_name = exe
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("DeusEx");
+            let mut package: Vec<u16> = pkg_name.encode_utf16().collect();
             package.push(0);
             let mut wide: Vec<u16> = command_line.encode_utf16().collect();
             wide.push(0);
@@ -54,8 +58,12 @@ pub fn run() -> i32 {
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
             );
+            #[cfg(deusex_shim)]
+            let code = crate::engine::shim::run_game();
+            #[cfg(not(deusex_shim))]
+            let code = 0;
             engine::shutdown();
-            0
+            code
         },
         None => {
             let mut message = String::new();

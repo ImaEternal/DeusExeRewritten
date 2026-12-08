@@ -2,6 +2,13 @@
 // These classes live in the game's headers and cannot be replaced by zeroed
 // memory. The rest of the program stays in Rust.
 
+#include <Windows.h>
+#include <CommCtrl.h>
+#ifndef SendMessageX
+#define SendMessageX(h,m,w,l) ::SendMessageW((h),(m),(WPARAM)(w),(LPARAM)(l))
+#define SendMessageLX(h,m,w,l) ::SendMessageW((h),(m),(WPARAM)(w),(LPARAM)(l))
+#endif
+#pragma pack(push, 4)
 #include "Core.h"
 #include "FMallocWindows.h"
 #include "FOutputDeviceFile.h"
@@ -9,6 +16,7 @@
 #include "FFeedbackContextWindows.h"
 #include "FFileManagerWindows.h"
 #include "FConfigCacheIni.h"
+#pragma pack(pop)
 
 #include <cstdlib>
 #include <new>

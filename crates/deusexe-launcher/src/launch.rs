@@ -110,9 +110,6 @@ impl App {
             .spawn()
         {
             Ok(child) => {
-                if engine.is_none() && !self.gui_scale_ok && self.settings.gui_scale >= 1 {
-                    inject_gui_hook(install.system_dir.clone());
-                }
                 if tray::is_game_process(&plan.program) {
                     self.tray = tray::hide();
                 }
@@ -147,51 +144,6 @@ impl App {
         }
     }
 }
-
-#[cfg(windows)]
-fn inject_gui_hook(system_dir: PathBuf) {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let Some(dir) = exe.parent() else {
-        return;
-    };
-    let inject = dir.join("deusexe-inject.exe");
-    let dll = dir.join("deusexe_hooks.dll");
-    let (inject, dll) = if inject.is_file() && dll.is_file() {
-        (inject, dll)
-    } else {
-        (system_dir.join("deusexe-inject.exe"), system_dir.join("deusexe_hooks.dll"))
-    };
-    if !inject.is_file() || !dll.is_file() {
-        return;
-    }
-    std::thread::spawn(move || {
-        for _ in 0..150 {
-            let out = deusexe_modkit::download::quiet(&mut std::process::Command::new("tasklist"))
-                .args(["/FI", "IMAGENAME eq DeusEx.exe", "/FO", "CSV", "/NH"])
-                .output();
-            if let Ok(o) = out {
-                let txt = String::from_utf8_lossy(&o.stdout);
-                if let Some(pid) = txt
-                    .lines()
-                    .find(|l| l.to_ascii_lowercase().contains("deusex.exe"))
-                    .and_then(|l| l.split(',').nth(1))
-                    .and_then(|p| p.trim_matches('"').parse::<u32>().ok())
-                {
-                    let _ = deusexe_modkit::download::quiet(&mut std::process::Command::new(&inject))
-                        .args([pid.to_string(), dll.display().to_string()])
-                        .output();
-                    break;
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    });
-}
-
-#[cfg(not(windows))]
-fn inject_gui_hook(_system_dir: PathBuf) {}
 
 pub(crate) fn open_file(path: &Path) -> Result<(), String> {
     #[cfg(windows)]

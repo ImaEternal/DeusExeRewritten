@@ -77,7 +77,7 @@ pub unsafe fn shutdown() {
 }
 
 #[cfg(deusex_shim)]
-mod shim {
+pub mod shim {
     use super::ffi;
     use std::ffi::c_void;
 
@@ -94,6 +94,11 @@ mod shim {
     unsafe extern "C" {
         pub fn DeusExeCreateDevices() -> *mut RawDevices;
         pub fn DeusExeDestroyDevices(devices: *mut RawDevices);
+        pub fn DeusExeRunGame() -> i32;
+    }
+
+    pub fn run_game() -> i32 {
+        unsafe { DeusExeRunGame() }
     }
 
     pub unsafe fn destroy(devices: *mut RawDevices) {
