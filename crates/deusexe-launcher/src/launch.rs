@@ -71,7 +71,11 @@ impl App {
         if let Some((state, def)) = engine
             && def.id == "surreal"
             && let Some(engine_dir) = state.exe.parent()
-            && let Some(stage) = prepare_surreal_root(&install.game_root, engine_dir)
+            && let Some(stage) = prepare_surreal_root(
+                &install.game_root,
+                &self.paths.data_dir_or_game_root().join("Save"),
+                engine_dir,
+            )
         {
             plan.args = (def.args)(&stage);
             plan.cwd = stage;
@@ -203,7 +207,7 @@ fn link_dir(link: &Path, target: &Path) {
 
 /// SurrealEngine hashes `System/DeusEx.exe` to identify Deus Ex; when replaced,
 /// stage a lightweight linked root using `DeusEx.exe.stock.bak` and junctions.
-fn prepare_surreal_root(game_root: &Path, engine_dir: &Path) -> Option<PathBuf> {
+fn prepare_surreal_root(game_root: &Path, save_dir: &Path, engine_dir: &Path) -> Option<PathBuf> {
     let sys = game_root.join("System");
     let stock_bak = sys.join("DeusEx.exe.stock.bak");
     if !stock_bak.is_file() {
@@ -220,6 +224,8 @@ fn prepare_surreal_root(game_root: &Path, engine_dir: &Path) -> Option<PathBuf> 
     for folder in ["Maps", "Textures", "Sounds", "Music", "Help"] {
         link_dir(&stage.join(folder), &game_root.join(folder));
     }
+    let _ = std::fs::create_dir_all(save_dir);
+    link_dir(&stage.join("Save"), save_dir);
     for ini_name in ["Default.ini", "DeusEx.ini", "DefUser.ini", "User.ini"] {
         let src = sys.join(ini_name);
         if src.is_file()
@@ -302,13 +308,15 @@ mod launcher_tests {
         let game = dir.join("game");
         let sys = game.join("System");
         let eng = dir.join("eng");
+        let save = game.join("Save");
         std::fs::create_dir_all(&sys).unwrap();
         std::fs::create_dir_all(&eng).unwrap();
-        assert!(prepare_surreal_root(&game, &eng).is_none());
+        assert!(prepare_surreal_root(&game, &save, &eng).is_none());
 
         std::fs::write(sys.join("DeusEx.exe.stock.bak"), b"stock-exe").unwrap();
         std::fs::write(sys.join("Default.ini"), b"Paths=..\\System\\*.u\n").unwrap();
-        let stage = prepare_surreal_root(&game, &eng).unwrap();
+        let stage = prepare_surreal_root(&game, &save, &eng).unwrap();
+        assert!(save.is_dir());
         assert_eq!(
             std::fs::read(stage.join("System/DeusEx.exe")).unwrap(),
             b"stock-exe"
