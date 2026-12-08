@@ -244,7 +244,16 @@ impl App {
         );
         let icon = decode_texture_opt(&cc.egui_ctx, "icon", ICON);
 
-        Self {
+        let dgv_unset = launcher_value(&config_path_for_dgv, "DgvOutput").is_none();
+        let dgv_output = launcher_value(&config_path_for_dgv, "DgvOutput")
+            .unwrap_or_else(|| "d3d12_fl12_0".into());
+        let dgv_scaling = launcher_value(&config_path_for_dgv, "DgvScaling")
+            .unwrap_or_else(|| "stretched_ar".into());
+        if dgv_unset && deusexe_modkit::wrapper::conf_path(&paths.system_dir).is_file() {
+            let _ = deusexe_modkit::wrapper::apply(&paths.system_dir, &dgv_output, &dgv_scaling);
+        }
+
+        let mut app = Self {
             tab,
             paths,
             install,
@@ -290,10 +299,8 @@ impl App {
             active_engine,
             confirm: None,
             pending: None,
-            dgv_output: launcher_value(&config_path_for_dgv, "DgvOutput")
-                .unwrap_or_else(|| "bestavailable".into()),
-            dgv_scaling: launcher_value(&config_path_for_dgv, "DgvScaling")
-                .unwrap_or_else(|| "stretched_ar".into()),
+            dgv_output,
+            dgv_scaling,
             borderless_ok,
             gui_scale_ok,
             dpi_fix: launcher_value(&config_path_for_dgv, "DpiFix").is_none_or(|v| v != "0"),
@@ -305,7 +312,15 @@ impl App {
             slots,
             upd: selfupdate::State::start(),
             tray: None,
+        };
+        #[cfg(windows)]
+        if dgv_unset
+            && app.install.is_some()
+            && !deusexe_modkit::wrapper::conf_path(&app.paths.system_dir).is_file()
+        {
+            app.install_wrapper();
         }
+        app
     }
 
     pub(crate) fn apply_game_dir(&mut self) {

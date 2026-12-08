@@ -27,7 +27,7 @@ impl App {
         self.engines_root.with_file_name("tools").join("dgvoodoo")
     }
 
-    fn install_wrapper(&mut self) {
+    pub(crate) fn install_wrapper(&mut self) {
         let Some(system) = self.system_dir() else {
             self.error = Some("Set your Deus Ex folder first.".into());
             return;
