@@ -77,7 +77,25 @@ pub(crate) fn save_launcher_settings(
 pub(crate) fn load_settings(paths: &GamePaths) -> Settings {
     let system = read_ini(&paths.system_ini).unwrap_or_default();
     let user = read_ini(&paths.user_ini).unwrap_or_default();
-    Settings::load(&system, &user)
+    let mut settings = Settings::load(&system, &user);
+    // On first launch before [DeusExe] is written, auto-detect native monitor
+    // resolution and apply launcher defaults (OpenGL, fullscreen, 1x GUI).
+    let first_run = system
+        .get_int(deusexe_core::settings::PROJECT, "GUIScalingFix")
+        .is_none()
+        && system
+            .get_int(deusexe_core::settings::PROJECT, "FPSLimit")
+            .is_none();
+    if first_run {
+        if let Some((w, h)) = display_resolutions().last().copied() {
+            settings.res_x = w;
+            settings.res_y = h;
+        }
+        settings.fullscreen = true;
+        settings.gui_scale = 1;
+        settings.renderer = deusexe_core::settings::DEFAULT_RENDERER.into();
+    }
+    settings
 }
 
 pub(crate) fn load_data_dirs(paths: &GamePaths, game_root: &Path) -> (Vec<DirRow>, Vec<String>) {

@@ -8,7 +8,7 @@ pub const WINDRV: &str = "WinDrv.WindowsClient";
 pub const PLAYER_PAWN: &str = "Engine.PlayerPawn";
 pub const ENGINE: &str = "Engine.Engine";
 pub const GALAXY: &str = "Galaxy.GalaxyAudioSubsystem";
-pub const DEFAULT_RENDERER: &str = "SoftDrv.SoftwareRenderDevice";
+pub const DEFAULT_RENDERER: &str = "OpenGLDrv.OpenGLRenderDevice";
 pub const MAX_GUI_SCALE: u8 = 5;
 pub const DEFAULT_FPS_LIMIT: i32 = 120;
 pub const DEFAULT_LATENCY: i32 = 40;
@@ -43,7 +43,7 @@ impl Default for Settings {
         Self {
             borderless: false,
             borderless_all_monitors: false,
-            fullscreen: false,
+            fullscreen: true,
             res_x: DEFAULT_RES.0,
             res_y: DEFAULT_RES.1,
             bit_depth: 32,
@@ -194,7 +194,7 @@ impl Settings {
             system.set(ENGINE, "GameRenderDevice", r);
             // Stock D3DDrv (DX7) fails windowed/fallback init (`Assertion failed: RenDev`); keep SoftDrv as its fallback.
             let win_r = if r.eq_ignore_ascii_case("D3DDrv.D3DRenderDevice") {
-                DEFAULT_RENDERER
+                "SoftDrv.SoftwareRenderDevice"
             } else {
                 r
             };
@@ -259,7 +259,10 @@ mod tests {
         let mut system = Ini::default();
         let mut user = Ini::default();
         s.save(&mut system, &mut user);
-        assert_eq!(system.get(ENGINE, "WindowedRenderDevice"), Some(DEFAULT_RENDERER));
+        assert_eq!(
+            system.get(ENGINE, "WindowedRenderDevice"),
+            Some("SoftDrv.SoftwareRenderDevice")
+        );
         assert_eq!(system.get_int(WINDRV, "WindowedColorBits"), Some(16));
         let loaded = Settings::load(&system, &user);
         assert_eq!(loaded, s);

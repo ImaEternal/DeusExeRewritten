@@ -4,6 +4,12 @@ fn main() {
         return;
     }
 
+    let mut resource = winresource::WindowsResource::new();
+    resource.set_icon("../deusexe-launcher/assets/icon.ico");
+    resource.set("ProductName", "Deus Exe");
+    resource.set("FileDescription", "Deus Ex");
+    resource.compile().expect("failed to embed Windows icon");
+
     let games = std::env::var("DEUSEX_GAMES_DIR")
         .unwrap_or_else(|_| format!("{}/Games/DeusEx", env!("CARGO_MANIFEST_DIR")));
     for (lib, sub) in [

@@ -92,7 +92,8 @@ pub fn apply(system: &Path, output: &str, scaling: &str) -> Result<(), String> {
     let text = set_conf(&text, "General", "ScalingMode", scaling);
     let text = set_conf(&text, "General", "FullScreenMode", "true");
     // The logo dgVoodoo draws in the bottom-right corner.
-    let text = set_conf(&text, "General", "dgVoodooWatermark", "false");
+    let text = set_conf(&text, "DirectX", "dgVoodooWatermark", "false");
+    let text = set_conf(&text, "Glide", "3DfxWatermark", "false");
     fs::write(&path, text).map_err(|e| e.to_string())
 }
 
