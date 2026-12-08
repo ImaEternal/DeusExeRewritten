@@ -114,12 +114,22 @@ pub fn run_ui() -> i32 {
     if args.iter().any(|a| a == "--print-command") {
         return print_command(&args);
     }
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size(WINDOW_SIZE)
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default());
+    if let Some((w, h)) = desktop_size()
+        && w as f32 > WINDOW_SIZE[0]
+        && h as f32 > WINDOW_SIZE[1]
+    {
+        viewport = viewport.with_position(egui::pos2(
+            (w as f32 - WINDOW_SIZE[0]) * 0.5,
+            (h as f32 - WINDOW_SIZE[1]) * 0.5,
+        ));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size(WINDOW_SIZE)
-            .with_resizable(false)
-            .with_maximize_button(false)
-            .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default()),
+        viewport,
         ..Default::default()
     };
     match eframe::run_native(

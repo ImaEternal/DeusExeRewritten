@@ -78,7 +78,7 @@ Pick what runs the game in the **Engines** tab. The launcher downloads the newes
 |---|---|
 | Original | The stock `DeusEx.exe`, or Kentie's Deus Exe if you installed it |
 | [DXEngine](https://github.com/JuggyMcNutty/DXEngine) | A Surreal Engine fork aimed at playing Deus Ex as the original does |
-| [DX Rust](https://github.com/Grissyelda/dx-rust) | A rewrite of Deus Ex in Rust and Bevy (pre-release, experimental, with a lot of AI involvement; use at your own discretion) |
+| [DX Rust](https://github.com/Grissyelda/dx-rust) | A rewrite of Deus Ex in Rust and Bevy (pre-release, experimental; use at your own discretion) |
 | [Surreal Engine](https://github.com/dpjudas/SurrealEngine) | A general Unreal Engine 1 reimplementation (nightly builds) |
 | [OpenDE](https://github.com/jarmitage99/OpenDE) | An open-source Deus Ex engine |
 
@@ -122,7 +122,7 @@ The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com
 
 ## Under the hood
 
-**Rust, one codebase, no web view.** The launcher is a native [egui](https://github.com/emilk/egui) app on OpenGL (`eframe`), split into small crates so the install logic, the mod kit and the UI can be tested apart. It ships as a single executable, built with LTO and size optimisation.
+**Rust, one executable, no web view.** The launcher and replacement `DeusEx.exe` ship as one single binary built on native [egui](https://github.com/emilk/egui) (`eframe`) + the 1112fm UE1 SDK, split into small workspace crates so the install logic, mod kit, and UI can be tested apart. Built with LTO and size optimisation.
 
 **It reads Unreal Engine 1 packages itself.** Saves are `.dxs` files in the version 68 package format. The launcher has its own parser for the header, name, import and export tables, compact indices and tagged properties. It follows the player's `AugmentationSystem` and `SkillSystem` object chains to read what you really have installed. Cyclic chains, truncated files and corrupted data are covered by tests and end in an error, not a crash.
 
@@ -143,15 +143,24 @@ The **EDITOR** tab downloads the newest release of [DeusEdix](https://github.com
 You need Rust 1.88 or newer.
 
 ```sh
-cargo build --release -p deusexe-launcher
+# Linux (native launcher)
+cargo build --release -p deusexe-game
+
+# Windows (unified 32-bit DeusEx.exe + standalone 64-bit installer)
+cargo build --release --target i686-pc-windows-msvc -p deusexe-game
+cargo build --release -p deusexe-installer
 ```
 
-The launcher builds and runs on Linux and Windows. On Linux and the Steam Deck, a Steam install starts through Steam (`steam -applaunch`), which applies Proton. Other installs start through `umu-run` or `wine` when one is on PATH; set `DEUSEXE_RUNNER` to use another runner. The Windows-only display fixes and desktop shortcut are skipped there. For a Windows build from Linux, add the `x86_64-pc-windows-gnu` target.
+`DeusEx.exe` launches the configuration UI by default and boots the game directly when started with `--play` (including native `GUIScalingFix`, `BorderlessFullscreenWindow`, `UseAutoFOV`, `FPSLimit`, and `RawInput`). On first run it auto-detects your monitor resolution and defaults to DX7 with dgVoodoo2 (DirectX 12, watermark disabled), fullscreen, and 1x GUI scale.
+
+Run `DeusExeInstaller.exe` to auto-detect your Deus Ex folder, back up your stock `DeusEx.exe` (`DeusEx.exe.stock.bak`), and install the unified `DeusEx.exe`.
+
+On Linux and the Steam Deck, a Steam install starts through Steam (`steam -applaunch`), which applies Proton. Other installs start through `umu-run` or `wine` when one is on PATH; set `DEUSEXE_RUNNER` to use another runner.
 
 Point it at your game folder with the in-app path field or `DEUSEX_DIR`. To see exactly what a launch would run without starting anything:
 
 ```sh
-deusexe-launcher --print-command [--safe] [--mod=<name>]
+deusexe --print-command [--safe] [--mod=<name>]
 ```
 
 Run the tests with `cargo test --workspace`.
@@ -160,11 +169,12 @@ Run the tests with `cargo test --workspace`.
 
 | Crate | Purpose |
 |---|---|
-| `deusexe-launcher` | The egui app: tabs, effects, save profile |
+| `deusexe-game` | Unified `DeusEx.exe` (launcher UI + 1112fm game entry point & hooks) |
+| `deusexe-installer` | Standalone GUI installer (`DeusExeInstaller.exe`) |
+| `deusexe-launcher` | The egui UI library: tabs, effects, save profile |
 | `deusexe-modkit` | Mod catalog, safe archive extraction, GitHub releases, engines, patches |
 | `deusexe-core` | Config, ini handling, game paths, renderer options |
 | `deusexe-platform` | Game install and Proton/Wine discovery |
-| `deusexe-game` | Replacement `DeusEx.exe` entry point |
 | `deusexe-plugin` | Plugin interface and plugin list handling |
 | `deusexe-win` | Win32 window, input and process helpers |
 
@@ -248,7 +258,3 @@ This project is **not affiliated with, endorsed by or connected to** Ion Storm, 
 It is also **not affiliated with any of the engine makers, patch makers or mod makers credited above**. Their projects are independent, linked here for convenience, and are installed at your own risk under their own licenses. Check each one before you use it.
 
 The software is provided as is, with no warranty, as the GPL describes.
-
-## About how this was made
-
-Some LLM assistance was used on this project. Most of the core code was reviewed and written by hand, and it builds on several years of work from the open repositories credited above.

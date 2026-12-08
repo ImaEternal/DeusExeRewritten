@@ -207,9 +207,11 @@ impl eframe::App for InstallerApp {
                                                 .spawn();
                                         }
                                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                        std::process::exit(0);
                                     }
                                     if ui.button("Close").clicked() {
                                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                        std::process::exit(0);
                                     }
                                 });
                             }
@@ -250,9 +252,14 @@ fn install_payload(target_exe: &Path, payload: &[u8]) -> Result<(), String> {
 
 fn open_url(url: &str) {
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -439,11 +446,12 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
-    eframe::run_native(
+    let res = eframe::run_native(
         "Deus Exe Installer",
         options,
         Box::new(|cc| Ok(Box::new(InstallerApp::new(cc)))),
-    )
+    );
+    std::process::exit(if res.is_ok() { 0 } else { 1 });
 }
 
 #[cfg(test)]
