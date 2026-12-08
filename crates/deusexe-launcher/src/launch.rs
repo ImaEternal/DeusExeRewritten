@@ -125,23 +125,6 @@ impl App {
                 ));
             }
         }
-        #[cfg(windows)]
-        if engine.is_some() {
-            match deusexe_win::shell_spawn(&plan.program, &plan.args, &plan.cwd) {
-                Ok(()) => {
-                    self.error = None;
-                    self.notice = Some("Engine started.".into());
-                }
-                Err(error) => {
-                    self.notice = None;
-                    self.error = Some(format!(
-                        "Could not launch {}: {error}",
-                        plan.program.display()
-                    ));
-                }
-            }
-            return;
-        }
         let (program, args) = compat_command(&plan);
         match std::process::Command::new(&program)
             .args(&args)

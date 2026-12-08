@@ -7,12 +7,10 @@
 
 pub mod display;
 pub mod plugins;
-pub mod shell;
 pub mod window;
 
 pub use display::{desktop_size, resolutions};
 pub use plugins::Plugin;
-pub use shell::{shell_spawn, shell_test_engine};
 pub use window::{
     BorderlessMode, disable_dep, make_borderless, register_raw_mouse, set_window_visible,
     unregister_raw_mouse,

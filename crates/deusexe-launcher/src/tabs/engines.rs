@@ -187,31 +187,23 @@ impl App {
         if let Some(exe) = test {
             self.start_job("Testing the engine…", move |_| {
                 let dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
-                #[cfg(windows)]
-                {
-                    return match deusexe_win::shell_test_engine(&exe, &dir) {
-                        Ok(None) => Ok("The engine starts cleanly.".into()),
-                        Ok(Some(code)) => {
-                            let hint = recovery::windows_hint(code)
-                                .unwrap_or("see the engine's log in %LOCALAPPDATA%\\DXEngine");
-                            Err(format!("The engine exited with code 0x{code:08X}: {hint}"))
-                        }
-                        Err(e) => Err(format!("Windows would not start it: {e}")),
-                    };
-                }
-                #[cfg(not(windows))]
-                {
-                    let out = std::process::Command::new(&exe)
-                        .arg("--version")
-                        .current_dir(&dir)
-                        .output()
-                        .map_err(|e| format!("Could not start it: {e}"))?;
-                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    match out.status.code() {
-                        Some(0) => Ok(format!("The engine starts: {text}")),
-                        Some(code) => Err(format!("The engine exited with code {code}")),
-                        None => Err("The engine was stopped by a signal.".into()),
+                let out = std::process::Command::new(&exe)
+                    .arg("--version")
+                    .current_dir(&dir)
+                    .output()
+                    .map_err(|e| format!("Windows would not start it: {e}"))?;
+                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                match out.status.code() {
+                    Some(0) => Ok(format!("The engine starts: {text}")),
+                    Some(code) => {
+                        let hint = recovery::windows_hint(code as u32)
+                            .unwrap_or("see the engine's log in %LOCALAPPDATA%\\DXEngine");
+                        Err(format!(
+                            "The engine exited with code 0x{:08X}: {hint}",
+                            code as u32
+                        ))
                     }
+                    None => Err("The engine was stopped by a signal.".into()),
                 }
             });
         }
