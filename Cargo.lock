@@ -809,11 +809,11 @@ dependencies = [
 
 [[package]]
 name = "deusexe-core"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "deusexe-game"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "cc",
  "deusexe-core",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "deusexe-installer"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "deusexe-platform",
  "eframe",
@@ -839,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "deusexe-launcher"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "deusexe-core",
  "deusexe-modkit",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "deusexe-modkit"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "crc32fast",
  "inno",
@@ -874,21 +874,21 @@ dependencies = [
 
 [[package]]
 name = "deusexe-platform"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "dirs",
 ]
 
 [[package]]
 name = "deusexe-plugin"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "deusexe-core",
 ]
 
 [[package]]
 name = "deusexe-win"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "deusexe-plugin",
  "windows-sys 0.61.2",

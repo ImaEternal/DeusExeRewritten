@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+- **Engine 64-bit DLL diagnostics on 32-bit Windows host:** `resolve_dll` now checks `C:\Windows\Sysnative` before `System32` when running as 32-bit WoW64, eliminating false `is 32-bit` import errors on 64-bit engines (`DXEngine`, `DX Rust`, `Surreal Engine`, `OpenDE`).
+- **Runtimes detection:** Added Visual C++ 2008 SP1 detection via `WinSxS`, checked both `SysWOW64` and `System32`, and added clear `INSTALLED` / `MISSING` status chips.
+- **Multiplayer cleanup & shortcut removal:** Removed the desktop shortcut creation step from Multiplayer setup and ensured `UNDO EVERYTHING` uninstalls all multiplayer patch backups, removes `ini.before-multiplayer`, cleans legacy shortcuts, and reloads launcher settings.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
