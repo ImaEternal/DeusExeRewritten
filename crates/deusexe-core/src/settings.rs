@@ -192,8 +192,13 @@ impl Settings {
         if !self.renderer.trim().is_empty() {
             let r = self.renderer.trim();
             system.set(ENGINE, "GameRenderDevice", r);
-            // Windowed mode reads WindowedRenderDevice; leaving it on SoftDrv causes a tiny box.
-            system.set(ENGINE, "WindowedRenderDevice", r);
+            // Stock D3DDrv (DX7) fails windowed/fallback init (`Assertion failed: RenDev`); keep SoftDrv as its fallback.
+            let win_r = if r.eq_ignore_ascii_case("D3DDrv.D3DRenderDevice") {
+                DEFAULT_RENDERER
+            } else {
+                r
+            };
+            system.set(ENGINE, "WindowedRenderDevice", win_r);
             system.set_bool(r, "DetailTextures", self.detail_textures);
         }
     }
@@ -254,7 +259,7 @@ mod tests {
         let mut system = Ini::default();
         let mut user = Ini::default();
         s.save(&mut system, &mut user);
-        assert_eq!(system.get(ENGINE, "WindowedRenderDevice"), Some("D3DDrv.D3DRenderDevice"));
+        assert_eq!(system.get(ENGINE, "WindowedRenderDevice"), Some(DEFAULT_RENDERER));
         assert_eq!(system.get_int(WINDRV, "WindowedColorBits"), Some(16));
         let loaded = Settings::load(&system, &user);
         assert_eq!(loaded, s);
