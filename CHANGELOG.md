@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2] - 2026-12-08
+
+### Fixed
+- **Surreal Engine staging & shared saves:** Automatically stages `game_link` with `DeusEx.exe.stock.bak`, directory junctions for `RealSystem`/`Maps`/`Textures`/`Sounds`/`Music`/`Help`/`Save`, and rewritten `..\RealSystem\` paths so `Surreal Engine` launches cleanly and shares your `Save` folder.
+- **DX RUST config sync:** Writes `settings.txt` next to `dxview.exe` in addition to `AppData\Roaming\dxview\settings.txt`.
+- **Installer process handling:** Stops running `DeusEx.exe` before installing and retries / renames locked files aside safely.
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed
