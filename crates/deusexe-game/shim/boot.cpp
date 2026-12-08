@@ -57,12 +57,8 @@ public:
 
 struct APlayerPawnExtHook : public APlayerPawnExt {
     void HookPreRenderWindows(FFrame& Stack, RESULT_DECL) {
-        FFrame OrigStack = Stack;
         P_GET_OBJECT(UCanvas, pCanvas);
         P_FINISH;
-        if (g_OrigPreRenderWindows) {
-            (this->*g_OrigPreRenderWindows)(OrigStack, Result);
-        }
         if (rootWindow) {
             static_cast<XRootWindowHack*>(rootWindow)->ApplyGuiScale(pCanvas);
         }

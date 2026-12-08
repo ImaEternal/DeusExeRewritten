@@ -4,7 +4,8 @@ fn main() {
         return;
     }
 
-    let games = std::env::var("DEUSEX_GAMES_DIR").unwrap_or_else(|_| "Games/DeusEx".into());
+    let games = std::env::var("DEUSEX_GAMES_DIR")
+        .unwrap_or_else(|_| format!("{}/Games/DeusEx", env!("CARGO_MANIFEST_DIR")));
     for (lib, sub) in [
         ("Core", "Core/Lib"),
         ("Engine", "Engine/Lib"),
