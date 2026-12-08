@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, S_FALSE, S_OK, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Com::{
@@ -14,6 +15,18 @@ use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn sysnative_powershell() -> Option<PathBuf> {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from)?;
+    let ps = root.join(r"Sysnative\WindowsPowerShell\v1.0\powershell.exe");
+    ps.is_file().then_some(ps)
+}
+
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(Some(0)).collect()
@@ -70,9 +83,42 @@ fn exec_shell(exe: &Path, args: &[String], cwd: &Path, show: i32) -> Result<HAND
     Ok(info.hProcess)
 }
 
-/// Launches an external 64-bit engine via ShellExecuteExW so Windows runs it
-/// outside 32-bit WoW64 CreateProcess inheritance (prevents 0xC000007B).
+/// Launches an external 64-bit engine from a 64-bit host process when running
+/// under 32-bit WoW64 (avoiding 0xC000007B), falling back to ShellExecuteExW.
 pub fn shell_spawn(exe: &Path, args: &[String], cwd: &Path) -> Result<(), String> {
+    if let Some(ps) = sysnative_powershell() {
+        let exe_q = ps_quote(&exe.display().to_string());
+        let cwd_q = ps_quote(&cwd.display().to_string());
+        let cmd = if args.is_empty() {
+            format!("Start-Process -FilePath {exe_q} -WorkingDirectory {cwd_q}")
+        } else {
+            let arg_list = args
+                .iter()
+                .map(|a| ps_quote(a))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "Start-Process -FilePath {exe_q} -ArgumentList @({arg_list}) -WorkingDirectory {cwd_q}"
+            )
+        };
+        let status = std::process::Command::new(ps)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &cmd,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("failed to launch via 64-bit host: {e}"))?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err("64-bit host could not start the engine".into())
+        };
+    }
     let h = exec_shell(exe, args, cwd, SW_SHOWNORMAL)?;
     if !h.is_null() {
         unsafe { CloseHandle(h) };
@@ -80,10 +126,31 @@ pub fn shell_spawn(exe: &Path, args: &[String], cwd: &Path) -> Result<(), String
     Ok(())
 }
 
-/// Tests an external 64-bit engine via ShellExecuteExW (`--version`), waiting
-/// briefly; returns `Ok(None)` if it exits 0 or stays running, `Ok(Some(code))`
-/// on non-zero exit.
+/// Tests an external 64-bit engine; returns `Ok(None)` if it exits 0 or stays
+/// alive for 1.5s, `Ok(Some(code))` on non-zero exit.
 pub fn shell_test_engine(exe: &Path, cwd: &Path) -> Result<Option<u32>, String> {
+    if let Some(ps) = sysnative_powershell() {
+        let exe_q = ps_quote(&exe.display().to_string());
+        let cwd_q = ps_quote(&cwd.display().to_string());
+        let cmd = format!(
+            "$p = Start-Process -FilePath {exe_q} -ArgumentList '--version' -WorkingDirectory {cwd_q} -PassThru; \
+             if ($p.WaitForExit(1500)) {{ exit $p.ExitCode }} else {{ $p.Kill(); exit 0 }}"
+        );
+        let status = std::process::Command::new(ps)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &cmd,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("failed to test via 64-bit host: {e}"))?;
+        let code = status.code().unwrap_or(1) as u32;
+        return Ok((code != 0).then_some(code));
+    }
     let args = vec!["--version".to_owned()];
     let h = exec_shell(exe, &args, cwd, SW_HIDE)?;
     if h.is_null() {
