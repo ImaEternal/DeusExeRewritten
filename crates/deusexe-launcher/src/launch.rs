@@ -91,17 +91,24 @@ impl App {
                 env: Vec::new(),
             };
         }
+        if let Some((state, def)) = engine {
+            if def.id == "dxrust" {
+                let target = state.exe.with_file_name("settings.txt");
+                sync_dxrust_settings(&self.settings, Some(&target));
+            }
+        }
         // An engine gets a clean DLL search path: its own folder, then Windows'
         // own. A stray 32-bit copy of a DLL on the user's PATH is what turns
         // into the 0xC000007B start-up error.
         #[cfg(windows)]
         let plan = {
             let mut plan = plan;
-            if engine.is_some() {
+            if let Some((state, _)) = engine {
                 let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+                let engine_dir = state.exe.parent().unwrap_or(&plan.cwd);
                 plan.env.push((
                     "PATH".into(),
-                    format!("{};{root}\\System32;{root}", plan.cwd.display()),
+                    format!("{};{root}\\System32;{root}", engine_dir.display()),
                 ));
             }
             plan

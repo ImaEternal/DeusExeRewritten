@@ -78,7 +78,11 @@ pub(crate) fn plan_launch(
         return LaunchPlan {
             program: exe.to_path_buf(),
             args,
-            cwd: exe.parent().unwrap_or(&install.game_root).to_path_buf(),
+            cwd: if def.id == "surreal" {
+                install.game_root.clone()
+            } else {
+                exe.parent().unwrap_or(&install.game_root).to_path_buf()
+            },
             env: def
                 .env
                 .map(|key| vec![(key.to_owned(), install.game_root.display().to_string())])

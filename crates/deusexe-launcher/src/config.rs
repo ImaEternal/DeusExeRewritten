@@ -218,12 +218,19 @@ pub(crate) fn target_inis(
     out
 }
 
-fn sync_dxrust_settings(settings: &Settings) {
+pub(crate) fn sync_dxrust_settings(settings: &Settings, extra_path: Option<&Path>) {
     let Some(cfg_root) = dirs::config_dir() else {
         return;
     };
     let path = cfg_root.join("dxview").join("settings.txt");
-    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+    let source = if path.is_file() {
+        &path
+    } else if let Some(p) = extra_path.filter(|p| p.is_file()) {
+        p
+    } else {
+        &path
+    };
+    let mut lines: Vec<String> = std::fs::read_to_string(source)
         .map(|s| s.lines().map(str::to_owned).collect())
         .unwrap_or_default();
     let mut upsert = |key: &str, val: String| {
@@ -253,12 +260,13 @@ fn sync_dxrust_settings(settings: &Settings) {
     upsert("FOV", format!("{}", settings.fov));
     upsert("DetailTextures", if settings.detail_textures { "1" } else { "0" }.into());
     upsert("FPSLimit", settings.fps_limit.max(0).to_string());
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    let body = lines.join("\n") + "\n";
+    for target in std::iter::once(path.as_path()).chain(extra_path) {
+        if let Some(parent) = target.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(target, &body);
     }
-    let _ = std::fs::write(&path, lines.join("
-") + "
-");
 }
 
 /// Saves settings to the active INI(s) and engine-specific config targets.
@@ -301,7 +309,7 @@ pub(crate) fn persist(
     }
     write_ini(&paths.user_ini, &user)?;
     if active_engine == "dxrust" {
-        sync_dxrust_settings(settings);
+        sync_dxrust_settings(settings, None);
     }
     let dxvk_path = paths.system_dir.join("dxvk.conf");
     if dxvk_path.exists() {
