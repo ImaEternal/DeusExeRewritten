@@ -2,7 +2,10 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, S_FALSE, S_OK, WAIT_OBJECT_0};
+use windows_sys::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+};
 use windows_sys::Win32::System::Threading::{
     GetExitCodeProcess, TerminateProcess, WaitForSingleObject,
 };
@@ -46,9 +49,22 @@ fn exec_shell(exe: &Path, args: &[String], cwd: &Path, show: i32) -> Result<HAND
     };
     info.lpDirectory = dir.as_ptr();
     info.nShow = show;
+    let com = unsafe {
+        CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    };
     let ok = unsafe { ShellExecuteExW(&mut info) };
-    if ok == 0 {
-        let err = unsafe { GetLastError() };
+    let err = if ok == 0 {
+        Some(unsafe { GetLastError() })
+    } else {
+        None
+    };
+    if com == S_OK || com == S_FALSE {
+        unsafe { CoUninitialize() };
+    }
+    if let Some(err) = err {
         return Err(format!("ShellExecuteExW failed (error {err})"));
     }
     Ok(info.hProcess)
