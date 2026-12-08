@@ -15,12 +15,8 @@ pub(crate) struct State {
 
 impl State {
     /// Clears what the last update left behind, then checks GitHub on a
-    /// thread. Windows only: that is the only build the releases carry. A
-    /// failed check (offline, rate limit) is silent.
+    /// thread. A failed check (offline, rate limit) is silent.
     pub(crate) fn start() -> Self {
-        if !cfg!(windows) {
-            return Self::default();
-        }
         if let Ok(exe) = std::env::current_exe() {
             update::clean_old(&exe);
         }
@@ -79,7 +75,11 @@ impl App {
             self.error = Some("Could not find the launcher to update.".into());
             return;
         };
-        self.upd.restart = Some(target.clone());
+        self.upd.restart = Some(if cfg!(windows) {
+            update::windows_temp_installer()
+        } else {
+            target.clone()
+        });
         self.start_job("Updating the launcher…", move |tx| {
             update::install(&target, &asset, |done, total| {
                 if total > 0 {
@@ -90,18 +90,23 @@ impl App {
         });
     }
 
-    /// After a finished job: if it was the update, start the new launcher in
-    /// the same folder with the same arguments and quit this one.
+    /// After a finished job: if it was the update, start the new launcher (or
+    /// the downloaded Windows installer) and quit this process.
     pub(crate) fn restart_after_update(&mut self, succeeded: bool) {
         let Some(exe) = self.upd.restart.take() else {
             return;
         };
-        if succeeded
-            && std::process::Command::new(&exe)
-                .args(std::env::args().skip(1))
-                .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
-                .spawn()
-                .is_ok()
+        if !succeeded {
+            return;
+        }
+        let mut cmd = std::process::Command::new(&exe);
+        if !cfg!(windows) {
+            cmd.args(std::env::args().skip(1));
+        }
+        if cmd
+            .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
+            .spawn()
+            .is_ok()
         {
             std::process::exit(0);
         }

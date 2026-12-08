@@ -1,6 +1,7 @@
-//! Launcher self-update from the project's latest GitHub release. The new exe
-//! is staged and swapped in beside the old one, so the launcher stays in the
-//! folder it was started from.
+//! Launcher self-update from the project's latest GitHub release.
+//! On Windows, downloads `DeusExeInstaller.exe` to temp for the user to run
+//! and cleans it up on the next launch. On Linux, extracts `deusexe` from the
+//! `.tar.gz` release asset and swaps it in place.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,8 +11,8 @@ use sha2::{Digest, Sha256};
 use crate::github::{self, Asset};
 
 pub const REPO: &str = "ImaEternal/DeusExeRewritten";
-const EXE_NAME: &str = "deusexe-launcher.exe";
-const MAX_EXE: u64 = 128 * 1024 * 1024;
+const WIN_INSTALLER: &str = "DeusExeInstaller.exe";
+const LINUX_BIN: &str = "deusexe";
 
 /// `v0.5.1` or `0.5.1` as comparable numbers.
 pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
@@ -24,8 +25,16 @@ pub fn is_newer(current: &str, tag: &str) -> bool {
     matches!((parse_version(current), parse_version(tag)), (Some(c), Some(t)) if t > c)
 }
 
-fn asset_ok(name: &str) -> bool {
-    name.starts_with("DeusExeRewritten-v") && name.ends_with("-windows-x64.zip")
+pub fn asset_ok(name: &str) -> bool {
+    if cfg!(windows) {
+        name == WIN_INSTALLER
+    } else {
+        name.starts_with("DeusExeRewritten-v") && name.ends_with("-linux-x64.tar.gz")
+    }
+}
+
+pub fn windows_temp_installer() -> PathBuf {
+    std::env::temp_dir().join("DeusExeInstaller-update.exe")
 }
 
 /// The newest release if it is strictly newer than `current`.
@@ -40,10 +49,8 @@ fn path_with(target: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Downloads `asset`, checks it against the digest GitHub reports, and swaps
-/// the exe inside it in for `target`. The old exe stays as `<target>.old`
-/// until [`clean_old`] runs in the new process; if the swap fails the old exe
-/// is put back.
+/// Downloads `asset`, checks its size and SHA-256 against GitHub's digest,
+/// then either stages the Windows installer or swaps the Linux binary in place.
 pub fn install(target: &Path, asset: &Asset, progress: impl FnMut(u64, u64)) -> Result<(), String> {
     if !github::trusted_url(&asset.url) {
         return Err("the update is not hosted on GitHub; refusing it".into());
@@ -54,10 +61,16 @@ pub fn install(target: &Path, asset: &Asset, progress: impl FnMut(u64, u64)) -> 
         .and_then(|d| d.strip_prefix("sha256:"))
         .filter(|d| d.len() == 64)
         .ok_or("GitHub gave no checksum for the update; refusing it")?;
-    let zip_path = std::env::temp_dir().join(format!("deusexe-update-{}.zip", std::process::id()));
+
+    let dl_path = if cfg!(windows) {
+        windows_temp_installer()
+    } else {
+        std::env::temp_dir().join(format!("deusexe-update-{}.tar.gz", std::process::id()))
+    };
+
     let result = (|| {
-        crate::download::download_with_progress(&asset.url, &zip_path, progress)?;
-        let bytes = fs::read(&zip_path).map_err(|e| e.to_string())?;
+        crate::download::download_with_progress(&asset.url, &dl_path, progress)?;
+        let bytes = fs::read(&dl_path).map_err(|e| e.to_string())?;
         if asset.size != 0 && bytes.len() as u64 != asset.size {
             return Err("the update downloaded at the wrong size".to_owned());
         }
@@ -68,69 +81,80 @@ pub fn install(target: &Path, asset: &Asset, progress: impl FnMut(u64, u64)) -> 
         if !got.eq_ignore_ascii_case(want) {
             return Err("the update does not match its checksum; refusing it".to_owned());
         }
-        swap_in(target, &bytes)
+        if cfg!(windows) {
+            Ok(())
+        } else {
+            install_linux_tar(target, &dl_path)
+        }
     })();
-    let _ = fs::remove_file(&zip_path);
+
+    if !cfg!(windows) || result.is_err() {
+        let _ = fs::remove_file(&dl_path);
+    }
     result
 }
 
-fn swap_in(target: &Path, zip_bytes: &[u8]) -> Result<(), String> {
-    let mut zip =
-        zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).map_err(|e| e.to_string())?;
-    let new = path_with(target, ".new");
-    let old = path_with(target, ".old");
-    let mut found = false;
-    for index in 0..zip.len() {
-        let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
-        if entry.name().replace('\\', "/") != EXE_NAME {
-            continue;
+fn install_linux_tar(target: &Path, tar_path: &Path) -> Result<(), String> {
+    let stage = std::env::temp_dir().join(format!("deusexe-stage-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&stage);
+    fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    let res = (|| {
+        let out = std::process::Command::new("tar")
+            .args(["-xzf"])
+            .arg(tar_path)
+            .arg("-C")
+            .arg(&stage)
+            .arg(LINUX_BIN)
+            .output()
+            .map_err(|e| format!("failed to run tar: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "tar extraction failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
         }
-        let mut out = fs::File::create(&new).map_err(|e| e.to_string())?;
-        crate::download::copy_limited(&mut entry, &mut out, &mut MAX_EXE.clone())
-            .map_err(|e| e.to_string())?;
-        found = true;
-        break;
-    }
-    if !found {
-        return Err("the update has no launcher in it".into());
-    }
+        let extracted = stage.join(LINUX_BIN);
+        if !extracted.is_file() {
+            return Err("the update archive has no deusexe binary in it".into());
+        }
+        let new = path_with(target, ".new");
+        fs::copy(&extracted, &new).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&new, fs::Permissions::from_mode(0o755));
+        }
+        swap_file(target, &new)
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    res
+}
+
+fn swap_file(target: &Path, new: &Path) -> Result<(), String> {
+    let old = path_with(target, ".old");
     let _ = fs::remove_file(&old);
-    // A running exe can be renamed but not overwritten.
     if let Err(e) = fs::rename(target, &old) {
-        let _ = fs::remove_file(&new);
+        let _ = fs::remove_file(new);
         return Err(format!("could not move the old launcher aside: {e}"));
     }
-    if let Err(e) = fs::rename(&new, target) {
+    if let Err(e) = fs::rename(new, target) {
         let _ = fs::rename(&old, target);
-        let _ = fs::remove_file(&new);
+        let _ = fs::remove_file(new);
         return Err(format!("could not put the new launcher in place: {e}"));
     }
     Ok(())
 }
 
-/// Deletes the previous exe left by an update; the old process may still be
-/// exiting, so a failure is ignored and retried at the next start.
+/// Deletes temporary updater installers and `.old`/`.new` leftovers.
 pub fn clean_old(exe: &Path) {
     let _ = fs::remove_file(path_with(exe, ".old"));
     let _ = fs::remove_file(path_with(exe, ".new"));
+    let _ = fs::remove_file(windows_temp_installer());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-
-    fn zip_with(name: &str, data: &[u8]) -> Vec<u8> {
-        let mut buf = Vec::new();
-        {
-            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-            zip.start_file(name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(data).unwrap();
-            zip.finish().unwrap();
-        }
-        buf
-    }
 
     fn temp(name: &str) -> PathBuf {
         let dir =
@@ -151,21 +175,29 @@ mod tests {
     }
 
     #[test]
-    fn only_the_windows_zip_is_an_update() {
-        assert!(asset_ok("DeusExeRewritten-v0.5.2-windows-x64.zip"));
-        assert!(!asset_ok("DeusExeRewritten-v0.5.2-linux-x64.tar.gz"));
-        assert!(!asset_ok("other-windows-x64.zip"));
+    fn only_the_platform_asset_is_an_update() {
+        if cfg!(windows) {
+            assert!(asset_ok("DeusExeInstaller.exe"));
+            assert!(!asset_ok("DeusExeRewritten-v0.6.0-linux-x64.tar.gz"));
+            assert!(!asset_ok("DeusEx.exe"));
+        } else {
+            assert!(asset_ok("DeusExeRewritten-v0.6.0-linux-x64.tar.gz"));
+            assert!(!asset_ok("DeusExeInstaller.exe"));
+            assert!(!asset_ok("other-linux-x64.tar.gz"));
+        }
     }
 
     #[test]
     fn swap_replaces_in_place_and_cleans_up() {
         let dir = temp("swap");
-        let exe = dir.join(EXE_NAME);
+        let exe = dir.join(LINUX_BIN);
+        let new = path_with(&exe, ".new");
         fs::write(&exe, b"old").unwrap();
-        swap_in(&exe, &zip_with(EXE_NAME, b"new")).unwrap();
+        fs::write(&new, b"new").unwrap();
+        swap_file(&exe, &new).unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"new");
         assert_eq!(fs::read(path_with(&exe, ".old")).unwrap(), b"old");
-        assert!(!path_with(&exe, ".new").exists());
+        assert!(!new.exists());
         clean_old(&exe);
         assert!(!path_with(&exe, ".old").exists());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
@@ -173,25 +205,12 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_without_the_launcher_leaves_the_old_one() {
-        let dir = temp("nolauncher");
-        let exe = dir.join(EXE_NAME);
-        fs::write(&exe, b"old").unwrap();
-        assert!(swap_in(&exe, &zip_with("README.md", b"x")).is_err());
-        assert_eq!(fs::read(&exe).unwrap(), b"old");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
     fn a_failed_swap_restores_the_old_launcher() {
         let dir = temp("rollback");
-        let exe = dir.join(EXE_NAME);
+        let exe = dir.join(LINUX_BIN);
         fs::write(&exe, b"old").unwrap();
-        // A directory where `.new` must be created makes the second rename impossible.
-        let bytes = zip_with(EXE_NAME, b"new");
-        fs::create_dir(path_with(&exe, ".new")).unwrap();
-        assert!(swap_in(&exe, &bytes).is_err());
+        let missing = path_with(&exe, ".new");
+        assert!(swap_file(&exe, &missing).is_err());
         assert_eq!(fs::read(&exe).unwrap(), b"old");
         let _ = fs::remove_dir_all(dir);
     }
@@ -199,12 +218,16 @@ mod tests {
     #[test]
     fn an_update_without_a_checksum_is_refused() {
         let asset = Asset {
-            name: "DeusExeRewritten-v9.0.0-windows-x64.zip".into(),
-            url: "https://github.com/o/r/releases/download/v9/a.zip".into(),
+            name: if cfg!(windows) {
+                "DeusExeInstaller.exe".into()
+            } else {
+                "DeusExeRewritten-v9.0.0-linux-x64.tar.gz".into()
+            },
+            url: "https://github.com/o/r/releases/download/v9/a.bin".into(),
             size: 1,
             digest: None,
         };
-        let err = install(&temp("nodigest").join(EXE_NAME), &asset, |_, _| {}).unwrap_err();
+        let err = install(&temp("nodigest").join(LINUX_BIN), &asset, |_, _| {}).unwrap_err();
         assert!(err.contains("checksum"), "{err}");
     }
 }
