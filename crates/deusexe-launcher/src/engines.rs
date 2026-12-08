@@ -187,6 +187,12 @@ fn resolve_dll(dll: &str, exe_dir: &Path, cwd: &Path, path_var: &str) -> Option<
     let root = std::env::var_os("SystemRoot").map(PathBuf::from);
     let mut dirs = vec![exe_dir.to_path_buf()];
     if let Some(root) = &root {
+        if cfg!(all(windows, target_pointer_width = "32")) {
+            let sysnative = root.join("Sysnative");
+            if sysnative.is_dir() {
+                dirs.push(sysnative);
+            }
+        }
         dirs.push(root.join("System32"));
         dirs.push(root.clone());
     }
