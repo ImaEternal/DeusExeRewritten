@@ -190,12 +190,7 @@ impl App {
                         }
                     });
             });
-            if self.active_engine == engines::ORIGINAL
-                && !self.gui_scale_ok
-                && self.settings.gui_scale > 1
-            {
-                Self::amber_note(ui, "Stock DeusEx.exe ignores GUIScalingFix (requires Kentie's DeusExe, OpenDE, or DX RUST).");
-            }
+
             row(ui, "Renderer", |ui| {
                 egui::ComboBox::from_id_salt("renderer")
                     .width(250.0)

@@ -823,6 +823,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "deusexe-hooks"
+version = "0.5.2"
+dependencies = [
+ "deusexe-core",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "deusexe-launcher"
 version = "0.5.2"
 dependencies = [
