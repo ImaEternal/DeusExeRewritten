@@ -73,6 +73,14 @@ impl App {
         });
     }
 
+    fn amber_note(ui: &mut Ui, text: &str) {
+        row(ui, "", |ui| {
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(RichText::new(text).color(AMBER).size(11.0)).wrap());
+            });
+        });
+    }
+
     fn display_panel(&mut self, ui: &mut Ui) {
         panel(ui, "DISPLAY", |ui| {
             row(ui, "Window mode", |ui| {
@@ -87,13 +95,7 @@ impl App {
                 );
             });
             if self.mode == Mode::Borderless && !self.borderless_ok {
-                row(ui, "", |ui| {
-                    ui.label(
-                        RichText::new("This DeusEx.exe has no borderless mode: fullscreen at the same size is used instead.")
-                            .color(AMBER)
-                            .size(11.0),
-                    );
-                });
+                Self::amber_note(ui, "This DeusEx.exe has no borderless mode: fullscreen at the same size is used instead.");
             }
             row(ui, "Resolution", |ui| {
                 let current = format!("{}x{}", self.settings.res_x, self.settings.res_y);
@@ -154,9 +156,7 @@ impl App {
                     desktop,
                     &self.resolutions,
                 ) {
-                    row(ui, "", |ui| {
-                        ui.label(RichText::new(warning).color(AMBER).size(11.0));
-                    });
+                    Self::amber_note(ui, warning);
                 }
             }
             row(ui, "Colour depth", |ui| {
@@ -194,13 +194,7 @@ impl App {
                 && !self.gui_scale_ok
                 && self.settings.gui_scale > 1
             {
-                row(ui, "", |ui| {
-                    ui.label(
-                        RichText::new("Stock DeusEx.exe ignores GUIScalingFix (requires Kentie's DeusExe, OpenDE, or DX RUST).")
-                            .color(AMBER)
-                            .size(11.0),
-                    );
-                });
+                Self::amber_note(ui, "Stock DeusEx.exe ignores GUIScalingFix (requires Kentie's DeusExe, OpenDE, or DX RUST).");
             }
             row(ui, "Renderer", |ui| {
                 egui::ComboBox::from_id_salt("renderer")
