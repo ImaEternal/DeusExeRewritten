@@ -825,6 +825,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "deusexe-installer"
+version = "0.5.2"
+dependencies = [
+ "deusexe-platform",
+ "eframe",
+ "egui",
+ "image",
+ "rfd",
+ "winresource",
+]
+
+[[package]]
 name = "deusexe-launcher"
 version = "0.5.2"
 dependencies = [
