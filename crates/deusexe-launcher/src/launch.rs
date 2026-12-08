@@ -68,6 +68,14 @@ impl App {
             platform::is_steam_install(install),
             engine.map(|(state, def)| (def, state.exe.as_path())),
         );
+        if let Some((state, def)) = engine
+            && def.id == "surreal"
+            && let Some(engine_dir) = state.exe.parent()
+            && let Some(stage) = prepare_surreal_root(&install.game_root, engine_dir)
+        {
+            plan.args = (def.args)(&stage);
+            plan.cwd = stage;
+        }
         // When the unified DeusEx.exe hosts this launcher, spawn itself with
         // `--play` directly instead of bouncing through Steam into the UI again.
         if cfg!(windows)
@@ -175,6 +183,57 @@ impl App {
     }
 }
 
+fn link_dir(link: &Path, target: &Path) {
+    if link.exists() || !target.is_dir() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = deusexe_modkit::download::quiet(&mut std::process::Command::new("cmd"))
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output();
+    }
+    #[cfg(unix)]
+    {
+        let _ = std::os::unix::fs::symlink(target, link);
+    }
+}
+
+/// SurrealEngine hashes `System/DeusEx.exe` to identify Deus Ex; when replaced,
+/// stage a lightweight linked root using `DeusEx.exe.stock.bak` and junctions.
+fn prepare_surreal_root(game_root: &Path, engine_dir: &Path) -> Option<PathBuf> {
+    let sys = game_root.join("System");
+    let stock_bak = sys.join("DeusEx.exe.stock.bak");
+    if !stock_bak.is_file() {
+        return None;
+    }
+    let stage = engine_dir.join("game_link");
+    let stage_sys = stage.join("System");
+    std::fs::create_dir_all(&stage_sys).ok()?;
+    let staged_exe = stage_sys.join("DeusEx.exe");
+    if !staged_exe.is_file() {
+        std::fs::copy(&stock_bak, &staged_exe).ok()?;
+    }
+    link_dir(&stage.join("RealSystem"), &sys);
+    for folder in ["Maps", "Textures", "Sounds", "Music", "Help"] {
+        link_dir(&stage.join(folder), &game_root.join(folder));
+    }
+    for ini_name in ["Default.ini", "DeusEx.ini", "DefUser.ini", "User.ini"] {
+        let src = sys.join(ini_name);
+        if src.is_file()
+            && let Ok(raw) = std::fs::read(&src)
+        {
+            let text = String::from_utf8_lossy(&raw)
+                .replace("..\\System\\", "..\\RealSystem\\")
+                .replace("../System/", "../RealSystem/");
+            let _ = std::fs::write(stage_sys.join(ini_name), text.as_bytes());
+        }
+    }
+    Some(stage)
+}
+
 pub(crate) fn open_file(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     let result = std::process::Command::new("explorer").arg(path).spawn();
@@ -233,6 +292,31 @@ mod launcher_tests {
         assert_eq!(mod_launcher(&dir, "TNM2"), None);
         std::fs::write(dir.join("System/TNM.exe"), b"").unwrap();
         assert_eq!(mod_launcher(&dir, "TNM2"), Some(dir.join("System/TNM.exe")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn surreal_staging_copies_stock_exe_and_rewrites_paths() {
+        let dir = std::env::temp_dir().join(format!("deusexe-surreal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let game = dir.join("game");
+        let sys = game.join("System");
+        let eng = dir.join("eng");
+        std::fs::create_dir_all(&sys).unwrap();
+        std::fs::create_dir_all(&eng).unwrap();
+        assert!(prepare_surreal_root(&game, &eng).is_none());
+
+        std::fs::write(sys.join("DeusEx.exe.stock.bak"), b"stock-exe").unwrap();
+        std::fs::write(sys.join("Default.ini"), b"Paths=..\\System\\*.u\n").unwrap();
+        let stage = prepare_surreal_root(&game, &eng).unwrap();
+        assert_eq!(
+            std::fs::read(stage.join("System/DeusEx.exe")).unwrap(),
+            b"stock-exe"
+        );
+        assert_eq!(
+            std::fs::read_to_string(stage.join("System/Default.ini")).unwrap(),
+            "Paths=..\\RealSystem\\*.u\n"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
