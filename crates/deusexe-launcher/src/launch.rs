@@ -70,7 +70,8 @@ impl App {
         );
         // When the unified DeusEx.exe hosts this launcher, spawn itself with
         // `--play` directly instead of bouncing through Steam into the UI again.
-        if engine.is_none()
+        if cfg!(windows)
+            && engine.is_none()
             && mod_launcher(&install.game_root, &self.settings.active_mod).is_none()
             && let Ok(self_exe) = std::env::current_exe()
             && self_exe.parent() == Some(install.system_dir.as_path())

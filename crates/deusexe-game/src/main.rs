@@ -42,5 +42,5 @@ pub extern "system" fn WinMain(
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("deusexe-game only runs on Windows.");
+    std::process::exit(deusexe_launcher::run_ui());
 }

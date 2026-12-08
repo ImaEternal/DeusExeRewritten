@@ -13,10 +13,10 @@ name = "deusexe"
 path = "src/main.rs"
 
 [dependencies]
+deusexe-launcher = { path = "../deusexe-launcher" }
 
 [target.'cfg(windows)'.dependencies]
 deusexe-core = { path = "../deusexe-core" }
-deusexe-launcher = { path = "../deusexe-launcher" }
 deusexe-plugin = { path = "../deusexe-plugin" }
 deusexe-win = { path = "../deusexe-win" }
 windows-sys = { version = "0.61", features = [
