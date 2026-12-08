@@ -68,7 +68,8 @@ impl InstallerApp {
         self.rx = Some(rx);
         self.status = Status::Installing(0.15, "Preparing DeusEx.exe...".into());
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Progress(0.40, "Backing up original DeusEx.exe...".into()));
+            let _ = tx.send(Msg::Progress(0.40, "Stopping running DeusEx.exe...".into()));
+            stop_running_game();
             if let Err(e) = install_payload(&install.executable, PAYLOAD) {
                 let _ = tx.send(Msg::Err(e));
                 return;
@@ -232,6 +233,20 @@ impl eframe::App for InstallerApp {
     }
 }
 
+/// Stops any running `DeusEx.exe` on Windows so the target file is unlocked.
+fn stop_running_game() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", "DeusEx.exe", "/T"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 /// Backs up stock `DeusEx.exe` once (`DeusEx.exe.stock.bak`) and writes `payload`.
 fn install_payload(target_exe: &Path, payload: &[u8]) -> Result<(), String> {
     if payload.is_empty() {
@@ -246,8 +261,23 @@ fn install_payload(target_exe: &Path, payload: &[u8]) -> Result<(), String> {
                 .map_err(|e| format!("Could not back up stock DeusEx.exe: {e}"))?;
         }
     }
+    for attempt in 0..6 {
+        if std::fs::write(target_exe, payload).is_ok() {
+            return Ok(());
+        }
+        if attempt < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+    // Windows allows renaming a locked exe aside even when direct overwrite fails.
+    let old = target_exe.with_file_name("DeusEx.exe.old");
+    let _ = std::fs::remove_file(&old);
+    if target_exe.is_file() && std::fs::rename(target_exe, &old).is_ok() {
+        return std::fs::write(target_exe, payload)
+            .map_err(|e| format!("Could not write {}: {e}", target_exe.display()));
+    }
     std::fs::write(target_exe, payload)
-        .map_err(|e| format!("Could not write {}: {e} (close DeusEx.exe first)", target_exe.display()))
+        .map_err(|e| format!("Could not write {}: {e} (close Steam / DeusEx.exe first)", target_exe.display()))
 }
 
 fn open_url(url: &str) {
