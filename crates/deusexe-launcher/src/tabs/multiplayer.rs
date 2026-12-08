@@ -87,30 +87,6 @@ impl App {
             .collect();
         let (system_ini, user_ini) = (self.paths.system_ini.clone(), self.paths.user_ini.clone());
         let (state, mut options) = (self.mp_state_file(), self.mp_options.clone());
-        // A Steam copy of DeusEx.exe only runs when Steam starts it ("Failed to
-        // find Steam" otherwise), so its shortcut goes through Steam.
-        let steam = self
-            .install
-            .as_ref()
-            .filter(|i| platform::is_steam_install(i))
-            .and_then(|_| platform::steam_executable());
-        // The shortcut wears the game's icon, not Steam's.
-        let icon = self
-            .install
-            .as_ref()
-            .map(|i| i.launch_exe())
-            .unwrap_or_default();
-        let exe = steam
-            .clone()
-            .or_else(|| self.install.as_ref().map(|i| i.launch_exe()));
-        // Deus Exe keeps its settings in the game folder only with -localdata.
-        let localdata = self.paths.system_ini.starts_with(&self.game_root);
-        let args = match (steam.is_some(), localdata) {
-            (true, true) => format!("-applaunch {} -localdata", platform::STEAM_APP_ID),
-            (true, false) => format!("-applaunch {}", platform::STEAM_APP_ID),
-            (false, true) => "-localdata".to_owned(),
-            (false, false) => String::new(),
-        };
         self.start_job("Setting up multiplayer…", move |tx| {
             let log = |line: String| {
                 use std::io::Write;
@@ -143,15 +119,7 @@ impl App {
                 write_ini(&user_ini, user).map_err(|e| e.to_string())?;
             }
             log(multiplayer::encode(&changes))?;
-            let shortcut = match exe {
-                Some(exe) => multiplayer::create_shortcut(&exe, SHORTCUT, &args, &icon)
-                    .map_or_else(
-                        |e| format!(" No shortcut: {e}"),
-                        |()| " Desktop shortcut made.".into(),
-                    ),
-                None => String::new(),
-            };
-            Ok(format!("Multiplayer is set up.{shortcut}"))
+            Ok("Multiplayer is set up.".into())
         });
     }
 
@@ -175,8 +143,15 @@ impl App {
                 return;
             }
         }
-        for id in patches.iter().rev() {
-            if let Some(p) = PATCHES.iter().find(|p| p.id == id) {
+        for id in patches
+            .iter()
+            .rev()
+            .map(String::as_str)
+            .chain(STEPS.iter().copied().rev())
+        {
+            if let Some(p) = PATCHES.iter().find(|p| p.id == id)
+                && self.patch_backup(p.id).exists()
+            {
                 self.error = None;
                 self.remove_patch(p);
                 if self.error.is_some() {
@@ -185,8 +160,11 @@ impl App {
             }
         }
         multiplayer::remove_shortcut(SHORTCUT);
-        self.mp_scan = None;
+        let _ = std::fs::remove_file(system_ini.with_extension("ini.before-multiplayer"));
         let _ = std::fs::remove_file(self.mp_state_file());
+        self.settings = load_settings(&self.paths);
+        self.mode = Mode::from_settings(&self.settings);
+        self.mp_scan = None;
         self.notice = Some("Multiplayer setup removed; your files are restored.".into());
     }
 
@@ -200,7 +178,6 @@ impl App {
             .map(|id| self.patch_backup(id).exists())
             .collect();
         let name = engines::display_name(&self.active_engine);
-        let windows = cfg!(windows);
         let missing = (0..STEPS.len())
             .filter(|i| !ours[*i] && !found.present[*i])
             .count()
@@ -306,19 +283,6 @@ impl App {
                         ui.label(RichText::new(problem).color(AMBER).size(11.0));
                     }
                 },
-            );
-            let shortcut = if windows {
-                ("WINDOWS", CYAN)
-            } else {
-                ("WINDOWS ONLY", DIM)
-            };
-            step_card(
-                ui,
-                5,
-                "Desktop shortcut",
-                shortcut,
-                "Starts the game with -localdata when your settings live in the game folder.",
-                |_| {},
             );
         });
 

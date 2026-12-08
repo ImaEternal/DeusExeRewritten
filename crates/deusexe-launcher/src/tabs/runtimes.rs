@@ -73,15 +73,24 @@ pub(crate) const VC2012: usize = 2;
 pub(crate) fn present(runtime: &Runtime) -> Option<bool> {
     #[cfg(windows)]
     {
+        let root = PathBuf::from(
+            std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()),
+        );
         if runtime.probe.is_empty() {
-            return None;
+            // VC++ 2008 installs side-by-side assemblies under WinSxS.
+            let winsxs = root.join("WinSxS");
+            let found = std::fs::read_dir(&winsxs).ok().is_some_and(|rd| {
+                rd.flatten().any(|e| {
+                    e.file_name()
+                        .to_str()
+                        .is_some_and(|n| n.to_ascii_lowercase().starts_with("x86_microsoft.vc90.crt_"))
+                })
+            });
+            return Some(found);
         }
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
         Some(
-            PathBuf::from(root)
-                .join("SysWOW64")
-                .join(runtime.probe)
-                .is_file(),
+            root.join("SysWOW64").join(runtime.probe).is_file()
+                || root.join("System32").join(runtime.probe).is_file(),
         )
     }
     #[cfg(not(windows))]
@@ -200,18 +209,25 @@ impl App {
             let mut chosen = None;
             for (index, runtime) in RUNTIMES.iter().enumerate() {
                 row(ui, runtime.name, |ui| {
-                    let state = match present(runtime) {
-                        Some(true) => "installed",
-                        Some(false) => "missing",
-                        None => "",
-                    };
-                    ui.label(
-                        RichText::new(format!("{}  {state}", runtime.needed_by))
-                            .color(DIM)
-                            .size(12.0),
-                    );
-                    if ui.add_enabled(idle, egui::Button::new("INSTALL")).clicked() {
-                        chosen = Some(index);
+                    ui.label(RichText::new(runtime.needed_by).color(DIM).size(12.0));
+                    match present(runtime) {
+                        Some(true) => {
+                            chip(ui, "INSTALLED", GREEN);
+                            if ui.add_enabled(idle, egui::Button::new("REINSTALL")).clicked() {
+                                chosen = Some(index);
+                            }
+                        }
+                        Some(false) => {
+                            chip(ui, "MISSING", AMBER);
+                            if ui.add_enabled(idle, egui::Button::new("INSTALL")).clicked() {
+                                chosen = Some(index);
+                            }
+                        }
+                        None => {
+                            if ui.add_enabled(idle, egui::Button::new("INSTALL")).clicked() {
+                                chosen = Some(index);
+                            }
+                        }
                     }
                 });
             }
