@@ -15,12 +15,16 @@ mod plugins;
 
 #[cfg(windows)]
 fn main() {
-    std::process::exit(app::win_main(
-        std::ptr::null_mut(),
-        std::ptr::null_mut(),
-        std::ptr::null(),
-        0,
-    ));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--play") {
+        std::process::exit(app::win_main(
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+        ));
+    }
+    std::process::exit(deusexe_launcher::run_ui());
 }
 
 /// Exported for hosts that link the binary directly instead of using the CRT

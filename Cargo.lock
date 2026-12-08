@@ -817,6 +817,7 @@ version = "0.5.2"
 dependencies = [
  "cc",
  "deusexe-core",
+ "deusexe-launcher",
  "deusexe-plugin",
  "deusexe-win",
  "windows-sys 0.61.2",

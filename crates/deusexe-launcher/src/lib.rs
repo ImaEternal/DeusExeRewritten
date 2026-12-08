@@ -1,5 +1,3 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
-
 mod app;
 mod avatar;
 mod config;
@@ -111,10 +109,10 @@ fn print_command(args: &[String]) -> i32 {
     0
 }
 
-fn main() -> eframe::Result {
+pub fn run_ui() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--print-command") {
-        std::process::exit(print_command(&args));
+        return print_command(&args);
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -124,9 +122,12 @@ fn main() -> eframe::Result {
             .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default()),
         ..Default::default()
     };
-    eframe::run_native(
+    match eframe::run_native(
         "Deus Exe",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    )
+    ) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
 }

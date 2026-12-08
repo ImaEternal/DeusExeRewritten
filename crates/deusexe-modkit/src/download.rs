@@ -794,7 +794,11 @@ fn extract_nsis(installer: &Path, dest: &Path) -> Result<(), String> {
         });
     }
     let data = std::fs::read(installer).map_err(|e| format!("cannot read installer: {e}"))?;
-    const NSIS_BUDGET: usize = 8 * 1024 * 1024 * 1024;
+    const NSIS_BUDGET: usize = if usize::BITS >= 64 {
+        8 * 1024 * 1024 * 1024
+    } else {
+        1536 * 1024 * 1024
+    };
     let archive = nsis::NsisInstaller::builder(&data)
         .max_decompressed_size(NSIS_BUDGET)
         .parse()

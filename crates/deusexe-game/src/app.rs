@@ -25,7 +25,7 @@ pub fn run() -> i32 {
     );
     let dep_disabled = disable_dep();
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--play").collect();
     let mut options = Options::parse(args.clone());
     options.apply_environment(
         std::env::var_os(deusexe_core::cli::ENV_LOCAL_DATA),

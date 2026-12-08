@@ -60,7 +60,7 @@ impl App {
             .get(&self.active_engine)
             .and_then(|state| state.as_ref())
             .zip(engines::def(&self.active_engine));
-        let plan = plan_launch(
+        let mut plan = plan_launch(
             install,
             &self.settings,
             safe,
@@ -68,6 +68,28 @@ impl App {
             platform::is_steam_install(install),
             engine.map(|(state, def)| (def, state.exe.as_path())),
         );
+        // When the unified DeusEx.exe hosts this launcher, spawn itself with
+        // `--play` directly instead of bouncing through Steam into the UI again.
+        if engine.is_none()
+            && mod_launcher(&install.game_root, &self.settings.active_mod).is_none()
+            && let Ok(self_exe) = std::env::current_exe()
+            && self_exe.parent() == Some(install.system_dir.as_path())
+        {
+            let flags = extra_flags(safe).iter().map(|f| (*f).to_owned());
+            let mod_args = (!self.settings.active_mod.is_empty())
+                .then(|| ["-gamename".to_owned(), self.settings.active_mod.clone()])
+                .into_iter()
+                .flatten();
+            plan = LaunchPlan {
+                program: self_exe,
+                args: std::iter::once("--play".to_owned())
+                    .chain(flags)
+                    .chain(mod_args)
+                    .collect(),
+                cwd: install.system_dir.clone(),
+                env: Vec::new(),
+            };
+        }
         // An engine gets a clean DLL search path: its own folder, then Windows'
         // own. A stray 32-bit copy of a DLL on the user's PATH is what turns
         // into the 0xC000007B start-up error.

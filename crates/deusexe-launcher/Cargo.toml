@@ -8,10 +8,6 @@ authors.workspace = true
 repository.workspace = true
 description = "Deus Exe rewrite: native launcher"
 
-[[bin]]
-name = "deusexe-launcher"
-path = "src/main.rs"
-
 [features]
 # Env-driven screenshot and demo switches for UI checks; off in releases.
 devtools = []
