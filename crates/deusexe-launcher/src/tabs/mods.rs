@@ -54,7 +54,14 @@ impl App {
                 self.settings.active_mod = name.clone();
                 if let Err(error) = {
                     self.sync_mode();
-                    persist(&self.paths, &self.settings, self.borderless_ok)
+                    persist(
+                        &self.paths,
+                        &self.game_root,
+                        &self.config_file_setting,
+                        &self.settings,
+                        &self.active_engine,
+                        self.borderless_ok,
+                    )
                 } {
                     self.error = Some(format!("Could not save active mod: {error}"));
                 } else {
@@ -124,7 +131,10 @@ impl App {
                                         self.settings.active_mod.clear();
                                         let _ = persist(
                                             &self.paths,
+                                            &self.game_root,
+                                            &self.config_file_setting,
                                             &self.settings,
+                                            &self.active_engine,
                                             self.borderless_ok,
                                         );
                                     }

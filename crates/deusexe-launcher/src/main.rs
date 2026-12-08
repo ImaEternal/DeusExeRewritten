@@ -92,9 +92,13 @@ fn print_command(args: &[String]) -> i32 {
     let safe = args.iter().any(|a| a == "--safe");
     let steam = platform::steam_executable();
     let steam_install = platform::is_steam_install(&install);
+    let settings = Settings {
+        active_mod: active.to_owned(),
+        ..Settings::default()
+    };
     let plan = plan_launch(
         &install,
-        active,
+        &settings,
         safe,
         steam.as_deref(),
         steam_install,

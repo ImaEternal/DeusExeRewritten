@@ -56,18 +56,28 @@ fn on_path(name: &str) -> bool {
 /// install, then the game exe itself.
 pub(crate) fn plan_launch(
     install: &platform::Install,
-    active_mod: &str,
+    settings: &Settings,
     safe: bool,
     steam: Option<&Path>,
     is_steam_install: bool,
     engine: Option<(&EngineDef, &Path)>,
 ) -> LaunchPlan {
+    let active_mod = settings.active_mod.as_str();
     // An installed engine runs in place of the stock exe; the original's
     // safe-mode flags and `-gamename` mean nothing to it.
     if let Some((def, exe)) = engine {
+        let mut args = (def.args)(&install.game_root);
+        if def.id == "opende" {
+            args.extend([
+                "--width".into(),
+                settings.res_x.to_string(),
+                "--height".into(),
+                settings.res_y.to_string(),
+            ]);
+        }
         return LaunchPlan {
             program: exe.to_path_buf(),
-            args: (def.args)(&install.game_root),
+            args,
             cwd: exe.parent().unwrap_or(&install.game_root).to_path_buf(),
             env: def
                 .env
@@ -137,7 +147,7 @@ mod tests {
 
     #[test]
     fn plain_launch_runs_the_exe_in_system() {
-        let plan = plan_launch(&install("/g"), "", false, None, false, None);
+        let plan = plan_launch(&install("/g"), &Settings::default(), false, None, false, None);
         assert_eq!(plan.program, PathBuf::from("/g/System/DeusEx.exe"));
         assert!(plan.args.is_empty());
         assert_eq!(plan.cwd, PathBuf::from("/g/System"));
@@ -145,18 +155,29 @@ mod tests {
 
     #[test]
     fn safe_mode_and_mod_add_their_arguments_in_order() {
-        let plan = plan_launch(&install("/g"), "Revision", true, None, false, None);
+        let s = Settings { active_mod: "Revision".into(), ..Settings::default() };
+        let plan = plan_launch(&install("/g"), &s, true, None, false, None);
         assert_eq!(plan.args.first().map(String::as_str), Some("-nosound"));
         assert_eq!(&plan.args[plan.args.len() - 2..], ["-gamename", "Revision"]);
+    }
+
+    #[test]
+    fn opende_receives_configured_resolution_flags() {
+        let def = crate::engines::def("opende").unwrap();
+        let exe = PathBuf::from("/e/OpenDE/deusex.exe");
+        let s = Settings { res_x: 1920, res_y: 1080, ..Settings::default() };
+        let plan = plan_launch(&install("/g"), &s, false, None, false, Some((def, &exe)));
+        assert_eq!(plan.args, ["--width", "1920", "--height", "1080"]);
     }
 
     #[test]
     fn an_installed_engine_replaces_the_exe_and_ignores_safe_flags() {
         let def = crate::engines::def("dxengine").unwrap();
         let exe = PathBuf::from("/e/DXEngine/DXEngine.exe");
+        let s = Settings { active_mod: "Revision".into(), ..Settings::default() };
         let plan = plan_launch(
             &install("/g"),
-            "Revision",
+            &s,
             true,
             None,
             false,
@@ -171,7 +192,7 @@ mod tests {
     fn opende_gets_the_game_folder_through_its_environment() {
         let def = crate::engines::def("opende").unwrap();
         let exe = PathBuf::from("/e/deusex.exe");
-        let plan = plan_launch(&install("/g"), "", false, None, false, Some((def, &exe)));
+        let plan = plan_launch(&install("/g"), &Settings::default(), false, None, false, Some((def, &exe)));
         assert_eq!(plan.env, [("DEUSEX_GAME_DATA".to_owned(), "/g".to_owned())]);
     }
 
@@ -179,7 +200,7 @@ mod tests {
     fn steam_installs_go_through_steam() {
         let plan = plan_launch(
             &install("/g"),
-            "",
+            &Settings::default(),
             false,
             Some(Path::new("/s/steam")),
             true,

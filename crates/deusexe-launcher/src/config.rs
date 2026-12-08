@@ -144,36 +144,121 @@ pub(crate) fn write_ini(path: &Path, ini: &Ini) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Does this DeusEx.exe have the replacement launcher's borderless mode?
-/// The stock exe never reads that setting, so borderless needs another route.
-pub(crate) fn exe_supports_borderless(exe: &Path) -> bool {
+fn exe_contains_setting(exe: &Path, key: &str) -> bool {
     let Ok(bytes) = std::fs::read(exe) else {
         return false;
     };
-    const KEY: &str = "BorderlessFullscreenWindow";
-    let wide: Vec<u8> = KEY.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-    [KEY.as_bytes(), wide.as_slice()]
+    let wide: Vec<u8> = key.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    [key.as_bytes(), wide.as_slice()]
         .iter()
         .any(|needle| bytes.windows(needle.len()).any(|w| w == *needle))
 }
 
-/// The game's own exe has no borderless or automatic FOV, so those are
-/// translated: borderless becomes fullscreen at the same size, and the
-/// widescreen field of view is worked out here.
+/// Does this DeusEx.exe have the replacement launcher's borderless mode?
+/// The stock exe never reads that setting, so borderless needs another route.
+pub(crate) fn exe_supports_borderless(exe: &Path) -> bool {
+    exe_contains_setting(exe, "BorderlessFullscreenWindow")
+}
+
+/// Does this DeusEx.exe support Kentie's `[DeusExe] GUIScalingFix`?
+pub(crate) fn exe_supports_gui_scale(exe: &Path) -> bool {
+    exe_contains_setting(exe, "GUIScalingFix")
+}
+
+/// All `.ini` files that should receive display/renderer/GUI settings for the
+/// active DX version / mod / config override.
+pub(crate) fn target_inis(
+    paths: &GamePaths,
+    game_root: &Path,
+    active_mod: &str,
+    config_file: &str,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let primary = if !config_file.trim().is_empty() {
+        PathBuf::from(config_file.trim())
+    } else {
+        paths.system_ini.clone()
+    };
+    out.push(primary);
+    let mod_name = active_mod.trim();
+    if !mod_name.is_empty() {
+        for cand in [
+            paths.system_dir.join(format!("{mod_name}.ini")),
+            game_root.join(mod_name).join("System").join(format!("{mod_name}.ini")),
+        ] {
+            if cand.is_file() && !out.iter().any(|p| p == &cand) {
+                out.push(cand);
+            }
+        }
+    }
+    if let Some(data_dir) = &paths.data_dir {
+        let docs_ini = data_dir.join("System").join(deusexe_core::paths::SYSTEM_INI);
+        if docs_ini.is_file() && !out.iter().any(|p| p == &docs_ini) {
+            out.push(docs_ini);
+        }
+    }
+    out
+}
+
+fn sync_dxrust_settings(settings: &Settings) {
+    let Some(cfg_root) = dirs::config_dir() else {
+        return;
+    };
+    let path = cfg_root.join("dxview").join("settings.txt");
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .map(|s| s.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let mut upsert = |key: &str, val: String| {
+        let prefix = format!("{key}=");
+        if let Some(line) = lines.iter_mut().find(|l| l.starts_with(&prefix)) {
+            *line = format!("{key}={val}");
+        } else {
+            lines.push(format!("{key}={val}"));
+        }
+    };
+    let display_mode = if settings.borderless {
+        2
+    } else if settings.fullscreen {
+        0
+    } else {
+        1
+    };
+    let hud_scale = match settings.gui_scale {
+        0 | 1 => 0,
+        2 => 1,
+        _ => 2,
+    };
+    upsert("DisplayMode", display_mode.to_string());
+    upsert("FullScreen", if settings.fullscreen { "1" } else { "0" }.into());
+    upsert("HUDScale", hud_scale.to_string());
+    upsert("AutoFOV", if settings.auto_fov { "1" } else { "0" }.into());
+    upsert("FOV", format!("{}", settings.fov));
+    upsert("DetailTextures", if settings.detail_textures { "1" } else { "0" }.into());
+    upsert("FPSLimit", settings.fps_limit.max(0).to_string());
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, lines.join("
+") + "
+");
+}
+
+/// Saves settings to the active INI(s) and engine-specific config targets.
 pub(crate) fn persist(
     paths: &GamePaths,
+    game_root: &Path,
+    config_file: &str,
     settings: &Settings,
+    active_engine: &str,
     replacement_exe: bool,
 ) -> std::io::Result<()> {
     let mut settings = settings.clone();
-    if !replacement_exe && settings.borderless {
+    if active_engine == crate::engines::ORIGINAL && !replacement_exe && settings.borderless {
         settings.borderless = false;
         settings.fullscreen = true;
     }
     let settings = &settings;
-    let mut system = read_ini(&paths.system_ini).unwrap_or_default();
     let mut user = read_ini(&paths.user_ini).unwrap_or_default();
-    settings.save(&mut system, &mut user);
     if !replacement_exe && settings.auto_fov {
         let fov = deusexe_core::fov::calc_fov(
             settings.res_x,
@@ -184,8 +269,22 @@ pub(crate) fn persist(
         user.set(deusexe_core::settings::PLAYER_PAWN, "DesiredFOV", &text);
         user.set(deusexe_core::settings::PLAYER_PAWN, "DefaultFOV", &text);
     }
-    write_ini(&paths.system_ini, &system)?;
+    for ini_path in target_inis(paths, game_root, &settings.active_mod, config_file) {
+        let mut system = read_ini(&ini_path).unwrap_or_default();
+        settings.save(&mut system, &mut user);
+        if active_engine == "opende" {
+            system.set_int(
+                deusexe_core::settings::WINDRV,
+                "UIScale",
+                settings.gui_scale.min(4) as i64,
+            );
+        }
+        write_ini(&ini_path, &system)?;
+    }
     write_ini(&paths.user_ini, &user)?;
+    if active_engine == "dxrust" {
+        sync_dxrust_settings(settings);
+    }
     let dxvk_path = paths.system_dir.join("dxvk.conf");
     if dxvk_path.exists() {
         let content = std::fs::read(&dxvk_path)?;
@@ -278,6 +377,25 @@ mod borderless_tests {
         std::fs::write(&new, [b"MZ".as_slice(), &wide].concat()).unwrap();
         assert!(!exe_supports_borderless(&stock));
         assert!(exe_supports_borderless(&new));
+        assert!(!exe_supports_gui_scale(&stock));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn target_inis_includes_mod_and_documents_inis_when_present() {
+        let dir = std::env::temp_dir().join(format!("deusexe-inis-{}", std::process::id()));
+        let sys = dir.join("System");
+        let docs = dir.join("Docs");
+        std::fs::create_dir_all(&sys).unwrap();
+        std::fs::create_dir_all(docs.join("Deus Ex/System")).unwrap();
+        std::fs::write(sys.join("GMDX.ini"), b"").unwrap();
+        std::fs::write(docs.join("Deus Ex/System/DeusEx.ini"), b"").unwrap();
+        let paths = GamePaths::resolve(&sys, Some(&docs), &Options::default());
+        let list = target_inis(&paths, &dir, "GMDX", "");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0], sys.join("DeusEx.ini"));
+        assert_eq!(list[1], sys.join("GMDX.ini"));
+        assert_eq!(list[2], docs.join("Deus Ex/System/DeusEx.ini"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -21,6 +21,7 @@ impl App {
         self.renderers = renderer_choices(&self.paths.system_dir, &self.settings.renderer);
         if let Some(install) = &self.install {
             self.borderless_ok = exe_supports_borderless(&install.executable);
+            self.gui_scale_ok = exe_supports_gui_scale(&install.executable);
         }
         self.engine_states = scan_engines(&self.engines_root, self.system_dir().as_deref());
         let usable = self.active_engine == engines::ORIGINAL

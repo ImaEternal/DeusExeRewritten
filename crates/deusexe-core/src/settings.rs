@@ -157,6 +157,7 @@ impl Settings {
         );
         system.set_bool(PROJECT, "SubtitleFix", self.subtitle_fix);
         system.set_int(WINDRV, "FullscreenColorBits", self.bit_depth as i64);
+        system.set_int(WINDRV, "WindowedColorBits", self.bit_depth as i64);
 
         for (key, value) in [
             ("FullscreenViewportX", self.res_x),
@@ -189,8 +190,11 @@ impl Settings {
         system.set(PROJECT, "ActiveMod", self.active_mod.trim());
 
         if !self.renderer.trim().is_empty() {
-            system.set(ENGINE, "GameRenderDevice", self.renderer.trim());
-            system.set_bool(self.renderer.trim(), "DetailTextures", self.detail_textures);
+            let r = self.renderer.trim();
+            system.set(ENGINE, "GameRenderDevice", r);
+            // Windowed mode reads WindowedRenderDevice; leaving it on SoftDrv causes a tiny box.
+            system.set(ENGINE, "WindowedRenderDevice", r);
+            system.set_bool(r, "DetailTextures", self.detail_textures);
         }
     }
 }
@@ -250,6 +254,8 @@ mod tests {
         let mut system = Ini::default();
         let mut user = Ini::default();
         s.save(&mut system, &mut user);
+        assert_eq!(system.get(ENGINE, "WindowedRenderDevice"), Some("D3DDrv.D3DRenderDevice"));
+        assert_eq!(system.get_int(WINDRV, "WindowedColorBits"), Some(16));
         let loaded = Settings::load(&system, &user);
         assert_eq!(loaded, s);
     }

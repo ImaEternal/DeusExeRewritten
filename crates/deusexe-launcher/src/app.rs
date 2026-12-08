@@ -113,6 +113,7 @@ pub(crate) struct App {
     pub(crate) mp_options: multiplayer::Options,
     pub(crate) mp_scan: Option<tabs::multiplayer::MpScan>,
     pub(crate) borderless_ok: bool,
+    pub(crate) gui_scale_ok: bool,
     /// The desktop's current size, where the platform can report it.
     pub(crate) desktop: Option<(u32, u32)>,
     pub(crate) shots: ShotsState,
@@ -160,7 +161,10 @@ impl App {
                 }
             },
         };
-        let paths = GamePaths::resolve(&system_dir, documents.as_deref(), &options);
+        let mut paths = GamePaths::resolve(&system_dir, documents.as_deref(), &options);
+        if !config_file_setting.trim().is_empty() {
+            paths.system_ini = PathBuf::from(config_file_setting.trim());
+        }
         let game_root = install
             .as_ref()
             .map(|i| i.game_root.clone())
@@ -172,11 +176,11 @@ impl App {
         let mod_exes = mods.iter().map(|m| mod_executable(&m.path)).collect();
         let (data_dirs, default_paths) = load_data_dirs(&paths, &game_root);
         let mut resolutions = display_resolutions();
-        if !resolutions.contains(&(settings.res_x, settings.res_y)) {
+        let custom_resolution = !resolutions.contains(&(settings.res_x, settings.res_y));
+        if custom_resolution {
             resolutions.push((settings.res_x, settings.res_y));
             resolutions.sort_by_key(|(w, h)| (*w, *h));
         }
-        let custom_resolution = !resolutions.contains(&(settings.res_x, settings.res_y));
         let renderer_list = renderer_choices(&paths.system_dir, &settings.renderer);
 
         install_fonts(&cc.egui_ctx);
@@ -203,6 +207,9 @@ impl App {
         let borderless_ok = install
             .as_ref()
             .is_some_and(|i| exe_supports_borderless(&i.executable));
+        let gui_scale_ok = install
+            .as_ref()
+            .is_some_and(|i| exe_supports_gui_scale(&i.executable));
         let engines_root = config_path.with_file_name("engines");
         let engine_states = tabs::engines::scan_engines(
             &engines_root,
@@ -288,6 +295,7 @@ impl App {
             dgv_scaling: launcher_value(&config_path_for_dgv, "DgvScaling")
                 .unwrap_or_else(|| "stretched_ar".into()),
             borderless_ok,
+            gui_scale_ok,
             dpi_fix: launcher_value(&config_path_for_dgv, "DpiFix").is_none_or(|v| v != "0"),
             mp_options: multiplayer::Options::default(),
             mp_scan: None,
@@ -319,6 +327,7 @@ impl App {
         self.mode = Mode::from_settings(&self.settings);
         self.game_path_input = install.game_root.display().to_string();
         self.borderless_ok = exe_supports_borderless(&install.executable);
+        self.gui_scale_ok = exe_supports_gui_scale(&install.executable);
         self.install = Some(install);
         self.install_issues = missing_files(&self.game_root);
         self.refresh_mods();
@@ -419,7 +428,14 @@ impl App {
             eprintln!("could not set the display compatibility flag: {error}");
         }
         let stock_borderless = !replacement && self.settings.borderless;
-        match persist(&self.paths, &self.settings, replacement) {
+        match persist(
+            &self.paths,
+            &self.game_root,
+            &self.config_file_setting,
+            &self.settings,
+            &self.active_engine,
+            replacement,
+        ) {
             Ok(()) => {
                 self.error = None;
                 self.notice = Some(if stock_borderless {

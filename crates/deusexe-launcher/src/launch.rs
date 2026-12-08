@@ -22,11 +22,10 @@ pub(crate) fn extra_flags(safe: bool) -> &'static [&'static str] {
 
 impl App {
     pub(crate) fn launch_game(&mut self, safe: bool) {
-        let Some(install) = &self.install else {
+        if self.install.is_none() {
             self.error = Some("No Deus Ex install found. Set DEUSEX_DIR.".into());
             return;
-        };
-        let steam = platform::steam_executable();
+        }
         let engine = self
             .engine_states
             .get(&self.active_engine)
@@ -39,9 +38,31 @@ impl App {
                 return;
             }
         }
+        self.sync_mode();
+        let replacement = self.borderless_ok;
+        if let Err(error) = persist(
+            &self.paths,
+            &self.game_root,
+            &self.config_file_setting,
+            &self.settings,
+            &self.active_engine,
+            replacement,
+        ) {
+            self.error = Some(format!("Could not save settings before launch: {error}"));
+            return;
+        }
+        let Some(install) = &self.install else {
+            return;
+        };
+        let steam = platform::steam_executable();
+        let engine = self
+            .engine_states
+            .get(&self.active_engine)
+            .and_then(|state| state.as_ref())
+            .zip(engines::def(&self.active_engine));
         let plan = plan_launch(
             install,
-            &self.settings.active_mod,
+            &self.settings,
             safe,
             steam.as_deref(),
             platform::is_steam_install(install),
@@ -65,14 +86,21 @@ impl App {
         // The game's own exe is told not to let Windows scale its window.
         if engine.is_none()
             && let Some(install) = &self.install
-            && let Some(error) = install
-                .game_exes()
+        {
+            let mut exes = install.game_exes();
+            if let Some(mod_exe) = mod_launcher(&install.game_root, &self.settings.active_mod)
+                && !exes.iter().any(|e| e == &mod_exe)
+            {
+                exes.push(mod_exe);
+            }
+            if let Some(error) = exes
                 .iter()
                 .find_map(|exe| display_fix::set_dpi_aware(exe, self.dpi_fix).err())
-        {
-            self.error = Some(format!(
-                "Could not set the display compatibility flag: {error}"
-            ));
+            {
+                self.error = Some(format!(
+                    "Could not set the display compatibility flag: {error}"
+                ));
+            }
         }
         let (program, args) = compat_command(&plan);
         match std::process::Command::new(&program)
